@@ -1,0 +1,113 @@
+import SwiftUI
+import GarageCore
+
+@MainActor @Observable
+final class Garage {
+    private(set) var data = GarageData()
+    private(set) var store: GarageStore?
+    private(set) var cloud = false
+    private(set) var loading = false
+    var failure: String?
+    var syncIssue: String?
+    var conflicts = [GarageConflict]()
+    var selection: UUID?
+    var quickEntry = false
+    #if CLOUD_ENABLED
+    static let supportsCloud = true
+    #else
+    static let supportsCloud = false
+    #endif
+    var car: Car? { data.cars.first { $0.id == selection } }
+
+    #if DEBUG && os(macOS)
+    func preview(store: GarageStore, data: GarageData) {
+        self.store = store
+        self.data = data
+        selectIfNeeded()
+    }
+    #endif
+
+    func start(cloudRequested: Bool? = nil) async {
+        guard !loading else { return }
+        loading = true
+        defer { loading = false }
+        #if DEBUG && os(macOS)
+        if CommandLine.arguments.contains("--visual-check") { return }
+        #endif
+        let requested = cloudRequested ?? UserDefaults.standard.bool(forKey: "sync")
+        var directory = URL.applicationSupportDirectory.appending(path: "tech.dadg.CheckIn")
+        store?.onChange = nil
+        store = nil
+        do {
+            #if os(iOS)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try directory.setResourceValues(attributes)
+            #endif
+            let next = try await GarageStore(directory: directory, cloud: Self.supportsCloud && requested)
+            data = try next.load()
+            conflicts = try next.conflicts()
+            store = next
+            cloud = Self.supportsCloud && requested
+            if cloudRequested != nil { UserDefaults.standard.set(cloud, forKey: "sync") }
+            syncIssue = next.syncError?.localizedDescription
+            next.onChange = { [weak self] in self?.refresh() }
+            selectIfNeeded()
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func selectIfNeeded() {
+        if car == nil { selection = data.cars.first?.id }
+    }
+
+    private func refresh() {
+        guard let store else { return }
+        syncIssue = store.syncError?.localizedDescription
+        do {
+            data = try store.load()
+            conflicts = try store.conflicts()
+            selectIfNeeded()
+        } catch { failure = error.localizedDescription }
+    }
+
+    func save(_ updated: GarageData) throws {
+        guard let store, !loading else { throw GarageError("Garage is still opening.") }
+        try updated.validate()
+        try store.save(updated)
+        conflicts = try store.conflicts()
+        data = updated
+        selectIfNeeded()
+    }
+}
+
+extension Kind {
+    var label: String {
+        switch self {
+        case .fuel: "Fuel"
+        case .service: "Service"
+        case .expense: "Expense"
+        case .mileage: "Mileage"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .fuel: "fuelpump.fill"
+        case .service: "wrench.and.screwdriver.fill"
+        case .expense: "creditcard.fill"
+        case .mileage: "gauge.with.dots.needle.50percent"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .fuel: .teal
+        case .service: .orange
+        case .expense: .blue
+        case .mileage: .indigo
+        }
+    }
+}
+
+func money(_ value: Int64) -> String {
+    (Decimal(value) / 100).formatted(.currency(code: "RUB").precision(.fractionLength(value % 100 == 0 ? 0 : 2)))
+}
