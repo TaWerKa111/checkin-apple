@@ -2,7 +2,6 @@
 import GarageCore
 import SwiftUI
 import UniformTypeIdentifiers
-import Vision
 
 struct MacEntryInspector: View {
     private enum NumberField: Hashable {
@@ -34,7 +33,8 @@ struct MacEntryInspector: View {
     @State private var showingReceipt = false
     @State private var choosingImage = false
     @State private var deleting = false
-    @State private var scanning = false
+    @State private var capture = QuickCaptureSession()
+    @State private var dropTargeted = false
     @State private var compact = false
 
     init(entry: Entry, service: String?, modified: Binding<Bool>, close: @escaping () -> Void) {
@@ -59,13 +59,18 @@ struct MacEntryInspector: View {
                         amountField.padding(.top, 3)
                     }
                     if draft.entry.kind == .fuel {
-                        fuelGrades.padding(.vertical, compact ? 9 : 22)
+                        fuelGrades.padding(.vertical, compact ? 6 : 22)
                         fuelFields
                     } else {
                         otherFields.padding(.top, compact ? 8 : 22)
                     }
                     rule
                     receiptButton
+                    if isNew { captureActions }
+                    if capture.scanning { ProgressView("Распознаём чек…") }
+                    if !capture.error.isEmpty {
+                        Text(capture.error).font(.system(size: 13)).foregroundStyle(.red)
+                    }
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -92,7 +97,7 @@ struct MacEntryInspector: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(scanning)
+            .disabled(capture.isBusy)
             .padding(.top, 12)
         }
         .padding(compact ? 18 : 28)
@@ -108,7 +113,21 @@ struct MacEntryInspector: View {
             Button("Продолжить ввод", role: .cancel) {}
         }
         .macPanel(radius: 31)
-        .fileImporter(isPresented: $choosingImage, allowedContentTypes: [.jpeg, .png, .heic], onCompletion: importReceipt)
+        .fileImporter(isPresented: $choosingImage, allowedContentTypes: [.jpeg, .png, .heic],
+                      onCompletion: capture.importReceipt)
+        .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted, perform: dropReceipt)
+        .overlay {
+            if dropTargeted && !capture.isBusy {
+                RoundedRectangle(cornerRadius: 31)
+                    .strokeBorder(palette.blue, style: StrokeStyle(lineWidth: 2, dash: [5, 5]))
+                    .allowsHitTesting(false)
+            }
+        }
+        .quickCapture(capture, garage: garage, isNew: isNew) { proposal in
+            if proposal.isRepeat || proposal.fields.date != nil { dateWasChosen = true }
+            proposal.apply(to: &draft)
+            error = ""
+        }
         .alert("Удалить запись?", isPresented: $deleting) {
             Button("Удалить", role: .destructive) { commit(delete: true) }
             Button("Отмена", role: .cancel) {}
@@ -230,7 +249,9 @@ struct MacEntryInspector: View {
     }
 
     private var fuelGrades: some View {
-        let grades = ["АИ-92", "АИ-95", "АИ-98", "ДТ"]
+        let standardGrades = QuickCaptureParser.fuelGrades
+        let legacyGrade = draft.entry.fuelGrade.flatMap { standardGrades.contains($0) ? nil : $0 }
+        let grades = standardGrades + (legacyGrade.map { [$0] } ?? [])
         return HStack(spacing: 4) {
             ForEach(grades, id: \.self) { grade in
                 let selected = draft.entry.fuelGrade == grade
@@ -267,7 +288,7 @@ struct MacEntryInspector: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(palette.steel)
             }
-            .frame(height: compact ? 39 : 51)
+            .frame(height: compact ? 35 : 51)
             rule
             field("speedometer", "Пробег", $draft.mileage, "км", number: .mileage)
             rule
@@ -283,7 +304,7 @@ struct MacEntryInspector: View {
                 }.buttonStyle(.plain).accessibilityLabel("Полный бак")
                     .accessibilityValue(draft.entry.fullTank ? "Да" : "Нет")
             }
-            .frame(height: compact ? 39 : 54)
+            .frame(height: compact ? 35 : 54)
         }
     }
 
@@ -310,10 +331,11 @@ struct MacEntryInspector: View {
                 Spacer()
                 glyph(draft.entry.receipt == nil ? "plus" : "chevron.right", size: 15, color: palette.blue)
             }
-            .frame(height: compact ? 39 : 54)
+            .frame(height: compact ? 35 : 54)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .disabled(capture.isBusy)
         .popover(isPresented: $showingReceipt, arrowEdge: .trailing) {
             if let receipt = draft.entry.receipt {
                 VStack(alignment: .leading, spacing: 12) {
@@ -321,10 +343,11 @@ struct MacEntryInspector: View {
                        let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
                         Image(decorative: image, scale: 2).resizable().scaledToFit().frame(maxHeight: 180)
                     }
-                    Button(scanning ? "Распознаём…" : "Добавить текст в заметки", systemImage: "text.viewfinder") {
-                        recognize(receipt)
+                    Button("Распознать поля чека", systemImage: "text.viewfinder") {
+                        showingReceipt = false
+                        capture.readReceipt(receipt)
                     }
-                    .disabled(scanning)
+                    .disabled(capture.isBusy)
                     Button("Удалить чек", systemImage: "trash", role: .destructive) {
                         draft.entry.receipt = nil
                         showingReceipt = false
@@ -378,7 +401,7 @@ struct MacEntryInspector: View {
                 .font(.system(size: 15))
                 .foregroundStyle(palette.steel)
         }
-        .frame(height: compact ? 39 : 53)
+        .frame(height: compact ? 35 : 53)
     }
 
     private func rowLabel(_ icon: String, _ label: String, secondary: Bool = false) -> some View {
@@ -398,39 +421,52 @@ struct MacEntryInspector: View {
             .accessibilityHidden(true)
     }
 
-    private func importReceipt(_ result: Result<URL, Error>) {
-        do {
-            let data = try readFile(result.get(), limit: 5_242_880)
-            guard CGImageSourceCreateWithData(data as CFData, nil) != nil else {
-                throw GarageError("Не удалось открыть изображение чека.")
+    private var captureActions: some View {
+        HStack {
+            Button("Из текста", systemImage: "text.badge.plus") { capture.startText() }
+            Spacer()
+            if let previous = EntryDraft.lastFill(for: draft.entry.carID, in: garage.data.entries) {
+                Button("Повторить заправку", systemImage: "arrow.counterclockwise") {
+                    capture.repeatFill(previous)
+                }
+                .help("Повторить последнюю заправку")
             }
-            draft.entry.receipt = data
-            error = ""
-        } catch { self.error = error.localizedDescription }
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(palette.blue)
+        .buttonStyle(.plain)
+        .disabled(capture.isBusy)
+        .padding(.vertical, compact ? 3 : 6)
     }
 
-    private func recognize(_ image: Data) {
-        scanning = true
-        error = ""
-        Task {
-            defer { scanning = false }
-            do {
-                let text = try await Task.detached {
-                    let request = VNRecognizeTextRequest()
-                    request.recognitionLanguages = ["ru-RU", "en-US"]
-                    try VNImageRequestHandler(data: image).perform([request])
-                    return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n") ?? ""
-                }.value
-                guard draft.entry.receipt == image else { return }
-                if text.isEmpty {
-                    error = "На чеке не найден текст."
-                } else {
-                    draft.entry.note += (draft.entry.note.isEmpty ? "" : "\n") + text
-                    showingReceipt = false
-                    showingDetails = true
+    private func dropReceipt(_ providers: [NSItemProvider]) -> Bool {
+        guard !capture.isBusy, let provider = providers.first else { return false }
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, error in
+                guard let data, let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
+                    Task { @MainActor in capture.error = error?.localizedDescription ?? "Не удалось открыть файл." }
+                    return
                 }
-            } catch { self.error = error.localizedDescription }
+                let result = Result { try readFile(url, limit: QuickCaptureSession.imageLimit) }
+                Task { @MainActor in
+                    switch result {
+                    case .success(let data): capture.readReceipt(data)
+                    case .failure(let error): capture.error = error.localizedDescription
+                    }
+                }
+            }
+            return true
         }
+        guard let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) else {
+            return false
+        }
+        _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, error in
+            Task { @MainActor in
+                if let data { capture.readReceipt(data) }
+                else { capture.error = error?.localizedDescription ?? "Не удалось открыть изображение." }
+            }
+        }
+        return true
     }
 
     private func commit(delete: Bool = false) {

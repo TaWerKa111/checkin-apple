@@ -71,9 +71,13 @@ public extension GarageData {
         guard ids.count == cars.count, Set(entries.map(\.id)).count == entries.count,
               entries.count <= 1_000_000,
               cars.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                  ($0.headlights?.count ?? 0) <= 2 &&
+                  ($0.headlights ?? []).allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) } &&
                   ($0.photo?.count ?? 0) <= 5_242_880 && (0...9_999_999).contains($0.initialKM) }) else { throw GarageError("Invalid garage or duplicate identifiers.") }
         for item in entries {
-            guard ids.contains(item.carID), (-9_000_000_000_000...9_000_000_000_000).contains(item.kopecks),
+            guard (item.dueDate == nil || item.dueDate?.date() != nil),
+                  (0...9_000_000_000_000).contains(item.estimatedKopecks ?? 0),
+                  ids.contains(item.carID), (-9_000_000_000_000...9_000_000_000_000).contains(item.kopecks),
                   (0...9_999_999).contains(item.odometer ?? 0), (0...9_999_999).contains(item.dueKM ?? 0),
                   (1...10_000_000).contains(item.milliliters ?? 1),
                   (item.kind != .mileage || (item.odometer != nil && item.kopecks == 0)),

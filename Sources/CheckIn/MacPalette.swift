@@ -75,13 +75,23 @@ struct StudioGlow: View {
 struct StudioBackdrop: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 900)) { clock in
+            scene(at: clock.date)
+        }
+    }
+
+    private func scene(at date: Date) -> some View {
         let dark = scheme == .dark
+        let hour = Calendar.current.component(.hour, from: date)
+        let dusk = (6...8).contains(hour) || (17...19).contains(hour)
+        let night = hour >= 20 || hour < 6
+        let accent = dusk ? (dark ? 0xb2778f : 0xf4b88b) : (dark ? 0x588fcf : 0x88abdb)
         let colors = dark ? [0x16283f, 0x0b1423, 0x080d16] : [0xfdfdfd, 0xe6edf8, 0xc6d8ee]
-        GeometryReader { proxy in
+        return GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height
             ZStack {
                 LinearGradient(colors: colors.map { Color(studio: $0) }, startPoint: .topLeading, endPoint: .bottomTrailing)
-                StudioGlow(tint: Color(studio: dark ? 0x588fcf : 0x88abdb).opacity(dark ? 0.48 : 0.65))
+                StudioGlow(tint: Color(studio: accent).opacity(night ? 0.30 : dark ? 0.48 : 0.65))
                     .frame(width: w * 1.22, height: h * 0.88).position(x: w * 0.34, y: h * 0.53)
                 StudioGlow(tint: dark ? Color(studio: 0x94c8ff).opacity(0.22) : .white.opacity(0.98))
                     .frame(width: w * 1.12, height: h * 0.40).position(x: w * 0.31, y: h * 0.73)

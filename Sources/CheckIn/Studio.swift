@@ -35,6 +35,9 @@ struct CarArt: View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var image: Data? = nil
     var studioMode = false
+    var cutout = false
+    var lights: [CGPoint] = []
+    var place: ((CGPoint) -> Void)? = nil
     @Environment(\.colorScheme) private var scheme
     #if SWIFT_PACKAGE
     static let bundle = Bundle.module
@@ -55,7 +58,7 @@ struct CarArt: View {
         ZStack(alignment: .topLeading) {
             if let image, let source = CGImageSourceCreateWithData(image as CFData, nil),
                let photo = CGImageSourceCreateImageAtIndex(source, 0, nil) {
-                Image(decorative: photo, scale: 2).resizable().scaledToFit().clipShape(.rect(cornerRadius: 20))
+                VehiclePortrait(image: photo, cutout: cutout, lights: lights, lit: lit || place != nil, place: place)
             } else if let car = Self.car {
                 Image(decorative: car, scale: 2)
                     .resizable().scaledToFit()
@@ -97,7 +100,8 @@ struct CarArt: View {
                             context.stroke(line, with: .color(.cyan.opacity(0.85)), lineWidth: 6)
                         }.opacity(lit ? 1 : 0)
                     }
-                if !studioMode {
+            }
+            if !studioMode && (image == nil || !lights.isEmpty) {
                     Button {
                         withAnimation(reducedMotion ? nil : .easeOut(duration: 0.18)) { lit.toggle() }
                     } label: {
@@ -106,7 +110,6 @@ struct CarArt: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(lit ? "Turn headlights off" : "Turn headlights on")
-                }
             }
         }.aspectRatio(1220.0/555.0, contentMode: .fit)
     }
@@ -130,7 +133,7 @@ struct Studio: View {
         .onGeometryChange(for: Bool.self) { $0.size.width >= 690 } action: { wide = $0 }
     }
     private var artwork: some View {
-        CarArt(image: car.photo).overlay(alignment: .topTrailing) {
+        CarArt(image: car.photo, cutout: car.studioCutout == true, lights: car.headlights ?? []).overlay(alignment: .topTrailing) {
             Button("Change car picture", systemImage: "camera", action: changePhoto)
                 .labelStyle(.iconOnly).buttonStyle(.borderless).padding(10)
         }

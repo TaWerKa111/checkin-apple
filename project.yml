@@ -1,52 +1,37 @@
-name: CheckIn
-options:
-  deploymentTarget:
-    macOS: "15.0"
-    iOS: "18.0"
-packages:
-  NativeGarage:
-    path: .
-settings:
-  base:
-    SWIFT_VERSION: "6.0"
-    GENERATE_INFOPLIST_FILE: YES
-    PRODUCT_BUNDLE_IDENTIFIER: tech.dadg.CheckIn
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: 1
-    INFOPLIST_KEY_CFBundleDisplayName: Check-in
-    INFOPLIST_KEY_NSFaceIDUsageDescription: Unlock your local garage.
-    CODE_SIGN_STYLE: Automatic
-    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CLOUD_ENABLED"
+include: [client.yml]
 targetTemplates:
-  Client:
-    type: application
-    sources: [Sources/CheckIn]
-    dependencies:
-      - package: NativeGarage
-        product: GarageCore
-targets:
-  CheckInMac:
-    templates: [Client]
-    platform: macOS
-    sources: [Resources/Mac]
+  Overview:
+    type: app-extension
+    sources: [Widget/PrivacyInfo.xcprivacy, Widget/CheckInWidget.swift, Sources/CheckIn/WidgetSnapshot.swift]
     settings:
-      CODE_SIGN_ENTITLEMENTS: Mac.entitlements
-      INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
-      INFOPLIST_KEY_CFBundleIconFile: CheckIn
-  CheckInMobile:
-    templates: [Client]
-    platform: iOS
-    settings:
-      CODE_SIGN_ENTITLEMENTS: Mobile.entitlements
-      TARGETED_DEVICE_FAMILY: "1,2"
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION CLOUD_ENABLED"
+      PRODUCT_BUNDLE_IDENTIFIER: tech.dadg.CheckIn.Overview
+      INFOPLIST_KEY_CFBundleDisplayName: Check-in
+      APPLICATION_EXTENSION_API_ONLY: YES
+      SKIP_INSTALL: YES
     info:
-      path: Mobile.plist
+      path: Widget/Info.plist
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        UILaunchScreen: {}
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
-        UIBackgroundModes: [remote-notification]
-        NSFaceIDUsageDescription: Unlock your local garage.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+targets:
+  CheckInMac:
+    dependencies:
+      - target: OverviewMac
+  CheckInMobile:
+    dependencies:
+      - target: OverviewMobile
+  OverviewMac:
+    templates: [Overview]
+    platform: macOS
+    settings:
+      CODE_SIGN_ENTITLEMENTS: Widget/Mac.entitlements
+      ENABLE_HARDENED_RUNTIME: YES
+  OverviewMobile:
+    templates: [Overview]
+    platform: iOS
+    settings:
+      CODE_SIGN_ENTITLEMENTS: Widget/Mobile.entitlements
+      TARGETED_DEVICE_FAMILY: "1,2"

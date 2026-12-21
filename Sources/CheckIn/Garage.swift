@@ -4,7 +4,10 @@ import GarageCore
 @MainActor @Observable
 final class Garage {
     private(set) var data = GarageData() {
-        didSet { updateSummary() }
+        didSet {
+            updateSummary()
+            if !isPreview { MaintenanceNotifications.refresh(data) }
+        }
     }
     #if os(macOS)
     private(set) var rows: [Entry] = []
@@ -13,6 +16,31 @@ final class Garage {
     private(set) var store: GarageStore?
     private(set) var cloud = false
     private(set) var loading = false
+    private var syncTask: Task<Void, Never>?
+    var syncing: Bool { syncTask != nil }
+    private(set) var syncStatus = ""
+
+    func synchronize() {
+        guard let store, cloud, !loading, !syncing else { return }
+        syncStatus = ""
+        syncTask = Task { [weak self] in
+            defer { self?.syncTask = nil }
+            do {
+                let pending = try await store.syncNow()
+                guard let self, self.store === store, !Task.isCancelled else { return }
+                syncStatus = pending == 0 && conflicts.isEmpty
+                    ? "Проверено в " + Date.now.formatted(date: .omitted, time: .shortened)
+                    : "Ожидают отправки: \(pending). Конфликты: \(conflicts.count)."
+            } catch {
+                if !Task.isCancelled { self?.syncStatus = error.localizedDescription }
+            }
+        }
+    }
+
+    var pendingCapture: String?
+    var pendingReceipt: Data?
+    @ObservationIgnored weak var undoManager: UndoManager?
+    private var isPreview = false
     var failure: String?
     var syncIssue: String?
     var conflicts = [GarageConflict]()
@@ -21,6 +49,9 @@ final class Garage {
     }
 
     private func updateSummary() {
+        #if CLOUD_ENABLED
+        if !isPreview { WidgetPublisher.update(car, data: data) }
+        #endif
         #if os(macOS)
         guard let car else { rows = []; report = nil; return }
         rows = data.entries.filter { $0.carID == car.id }.sorted { $0.date > $1.date }
@@ -36,6 +67,7 @@ final class Garage {
 
     #if DEBUG && os(macOS)
     func preview(store: GarageStore, data: GarageData) {
+        isPreview = true
         self.store = store
         self.data = data
         selectIfNeeded()
@@ -51,7 +83,17 @@ final class Garage {
         #endif
         let requested = cloudRequested ?? UserDefaults.standard.bool(forKey: "sync")
         var directory = URL.applicationSupportDirectory.appending(path: "tech.dadg.CheckIn")
+        undoManager?.removeAllActions(withTarget: self)
+        failure = nil
+        if cloudRequested == false { UserDefaults.standard.set(false, forKey: "sync") }
         store?.onChange = nil
+        let manual = syncTask
+        manual?.cancel()
+        await store?.stopCloud()
+        await manual?.value
+        syncStatus = ""
+        syncIssue = nil
+        cloud = false
         store = nil
         do {
             #if os(iOS)
@@ -80,7 +122,11 @@ final class Garage {
         guard let store else { return }
         syncIssue = store.syncError?.localizedDescription
         do {
-            data = try store.load()
+            let snapshot = try store.load()
+            if snapshot != data {
+                undoManager?.removeAllActions(withTarget: self)
+                data = snapshot
+            }
             conflicts = try store.conflicts()
             selectIfNeeded()
         } catch { failure = error.localizedDescription }
@@ -89,20 +135,34 @@ final class Garage {
     func save(_ updated: GarageData) throws {
         guard let store, !loading else { throw GarageError("Garage is still opening.") }
         try updated.validate()
+        let before = data
+        let priorSelection = selection
         try store.save(updated)
         conflicts = try store.conflicts()
         data = updated
         selectIfNeeded()
+        guard before != updated else { return }
+        undoManager?.registerUndo(withTarget: self) { garage in
+            MainActor.assumeIsolated {
+                guard garage.data == updated else { return }
+                do {
+                    try garage.save(before)
+                    garage.selection = priorSelection
+                    garage.selectIfNeeded()
+                } catch { garage.failure = error.localizedDescription }
+            }
+        }
+        undoManager?.setActionName("изменение гаража")
     }
 }
 
 extension Kind {
     var label: String {
         switch self {
-        case .fuel: "Fuel"
-        case .service: "Service"
-        case .expense: "Expense"
-        case .mileage: "Mileage"
+        case .fuel: "Топливо"
+        case .service: "Сервис"
+        case .expense: "Расход"
+        case .mileage: "Пробег"
         }
     }
     var icon: String {

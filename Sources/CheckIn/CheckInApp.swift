@@ -3,6 +3,9 @@ import LocalAuthentication
 
 @main
 struct CheckInApp: App {
+    #if os(macOS)
+    @AppStorage("showQuickMenu") private var showQuickMenu = true
+    #endif
     init() {
         #if DEBUG && os(macOS)
         if CommandLine.arguments.contains("--visual-check") {
@@ -18,6 +21,9 @@ struct CheckInApp: App {
         Window("Check-in", id: "garage") { AccessView() }
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width: 1200, height: 776)
+        MenuBarExtra("Check-in", systemImage: "car.side.fill", isInserted: $showQuickMenu) {
+            CaptureMenu()
+        }.menuBarExtraStyle(.window)
         #else
         WindowGroup { AccessView() }
         #endif
@@ -25,6 +31,7 @@ struct CheckInApp: App {
 }
 
 struct AccessView: View {
+    @State private var garage = Garage()
     @AppStorage("requireUnlock") private var requireUnlock = false
     @Environment(\.scenePhase) private var phase
     @State private var authorized = false
@@ -34,7 +41,7 @@ struct AccessView: View {
             if requireUnlock && !authorized {
                 ContentUnavailableView {
                     Label("Garage locked", systemImage: "lock.fill")
-                } description: { Text(reason ?? "Use your device credentials to continue.") }
+                } description: { Text(reason ?? "Подтвердите личность для входа.") }
                 actions: {
                     Button("Unlock") {
                         Task {
@@ -44,7 +51,7 @@ struct AccessView: View {
                     }.buttonStyle(.borderedProminent)
                 }
             } else {
-                RootView()
+                RootView(garage: garage)
             }
         }
         .onChange(of: phase) { _, phase in
@@ -55,5 +62,5 @@ struct AccessView: View {
 }
 
 func authenticate() async throws -> Bool {
-    try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Access your Check-in garage")
+    try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Войти в гараж Check-in")
 }

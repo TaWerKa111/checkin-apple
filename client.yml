@@ -1,0 +1,56 @@
+name: CheckIn
+options:
+  deploymentTarget:
+    macOS: "15.0"
+    iOS: "18.0"
+packages:
+  NativeGarage:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    GENERATE_INFOPLIST_FILE: YES
+    PRODUCT_BUNDLE_IDENTIFIER: tech.dadg.CheckIn
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: 2
+    INFOPLIST_KEY_CFBundleDisplayName: Check-in
+    INFOPLIST_KEY_NSFaceIDUsageDescription: Unlock your local garage.
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CLOUD_ENABLED"
+targetTemplates:
+  Client:
+    type: application
+    sources: [Sources/CheckIn, Resources/Brand.xcassets, Resources/PrivacyInfo.xcprivacy]
+    settings:
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: NativeGarage
+        product: GarageCore
+targets:
+  CheckInMac:
+    templates: [Client]
+    platform: macOS
+    sources: [Resources/Mac]
+    settings:
+      CODE_SIGN_ENTITLEMENTS: Mac.entitlements
+      ENABLE_HARDENED_RUNTIME: YES
+      INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
+  CheckInMobile:
+    templates: [Client]
+    platform: iOS
+    sources: [Resources/Mac]
+    settings:
+      CODE_SIGN_ENTITLEMENTS: Mobile.entitlements
+      TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: Mobile.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UIBackgroundModes: [remote-notification]
+        NSCameraUsageDescription: Сканирование чека для добавления в журнал.
+        NSFaceIDUsageDescription: Unlock your local garage.

@@ -27,7 +27,7 @@ struct MacVehicle: View {
                         .foregroundStyle(LinearGradient(colors: [.white.opacity(palette.dark ? 0.24 : 0.85), .white.opacity(0.05)],
                                                         startPoint: .top, endPoint: .bottom))
                         .frame(maxWidth: width * 0.95).offset(y: -size * 0.124).accessibilityHidden(true)
-                    CarArt(image: car.photo, studioMode: true)
+                    CarArt(image: car.photo, studioMode: true, cutout: car.studioCutout == true, lights: car.headlights ?? [])
                         .frame(width: size, height: size * 555 / 1220)
                         .offset(y: size * 0.071)
                 }.frame(width: width, height: height)

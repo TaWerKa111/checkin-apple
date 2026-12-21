@@ -1,14 +1,18 @@
-# Check-in 0.1.0 preview 1
+# Check-in 1.0 preview
 
-A native, offline garage for Apple silicon Macs running macOS 15 or newer.
+This preview runs on Apple silicon Macs with macOS 15 or newer. The ad hoc ZIP is sandboxed and offline. It has no network entitlement, CloudKit, widget extension, automatic updater, Developer ID signature or Apple notarization. macOS may prevent it from opening. The source build instructions are in the README.
 
-- Track fuel, mileage, expenses and service in a light or dark garage.
-- Search the journal and calculate running costs and fuel economy locally.
-- Attach receipts, read text on device, import Check-in CSV files and make encrypted backups.
-- Use Command-Return to save a record and Command-F to search.
+## Before opening an existing garage
 
-## Before testing
+Use the previous app to make an encrypted backup. Keep its recovery key separately. The preview opens the existing store on the same Mac. Older builds do not understand new service deadlines and car effects, so avoid switching back and forth.
 
-The ZIP contains a sandboxed, ad hoc signed Mac app. It has no Developer ID signature or Apple notarization. If macOS blocks the download, follow the source build instructions in the README. Verify the archive against its SHA-256 file before use.
+## Try it
 
-The app starts empty on a new device. Back up any existing garage and keep the recovery key separately before testing. This package has no iCloud sync or server connection. The Apple mobile target and private CloudKit integration are available in source for developer provisioning and testing.
+- Drop a vehicle photo on the garage, check the locally generated cutout and tap up to two points to position the lights.
+- Open the menu bar car and enter a Russian expense description, or drop a receipt into the inspector. Check the suggested fields before saving. Use Command-Z and Shift-Command-Z to undo and redo.
+- In Service, schedule a date or mileage, log a part change or tires, track documents and opt in to local notifications.
+- In Analytics, compare periods, estimate trip and depreciation costs and share a yearly recap. Forecasts need enough history.
+
+## Provisioned builds
+
+The Xcode targets also include an iPhone and iPad app, receipt scanning, private iCloud sync and small and medium widgets. Widget summaries are opt-in and disabled by the app lock. Provisioning, production CloudKit deployment and real-device checks are required before distribution.
