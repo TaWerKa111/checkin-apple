@@ -16,7 +16,8 @@ struct CheckInApp: App {
     var body: some Scene {
         #if os(macOS)
         Window("Check-in", id: "garage") { AccessView() }
-            .defaultSize(width: 1040, height: 710)
+            .windowStyle(.hiddenTitleBar)
+            .defaultSize(width: 1200, height: 776)
         #else
         WindowGroup { AccessView() }
         #endif

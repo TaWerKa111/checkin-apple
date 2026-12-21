@@ -28,6 +28,7 @@ targets:
   CheckInMac:
     templates: [Client]
     platform: macOS
+    sources: [Resources/Mac]
     settings:
       CODE_SIGN_ENTITLEMENTS: Mac.entitlements
       INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance

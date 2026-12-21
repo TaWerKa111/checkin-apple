@@ -25,6 +25,7 @@ private struct Archive: FileDocument {
 struct StoragePanel: View {
     @Environment(Garage.self) private var garage
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("appearance") private var appearance = 0
     @AppStorage("requireUnlock") private var requireUnlock = false
     @State private var account: String?
     @State private var confirming = false
@@ -46,6 +47,15 @@ struct StoragePanel: View {
     var body: some View {
         NavigationStack {
             Form {
+                #if os(macOS)
+                Section("Оформление") {
+                    Picker("Тема", selection: $appearance) {
+                        Text("Системная").tag(0)
+                        Text("Светлая").tag(1)
+                        Text("Тёмная").tag(2)
+                    }.pickerStyle(.segmented)
+                }
+                #endif
                 Section("Storage") {
                     Label(garage.cloud ? "Private iCloud sync enabled" : "On this device", systemImage: garage.cloud ? "icloud" : "internaldrive")
                     if let message = garage.syncIssue { Text(message).foregroundStyle(.orange) }

@@ -34,6 +34,8 @@ struct CarArt: View {
     @AppStorage("headlights") private var lit = true
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var image: Data? = nil
+    var studioMode = false
+    @Environment(\.colorScheme) private var scheme
     #if SWIFT_PACKAGE
     static let bundle = Bundle.module
     #else
@@ -59,10 +61,21 @@ struct CarArt: View {
                     .resizable().scaledToFit()
                     .background {
                         GeometryReader { proxy in
+                            #if os(macOS)
+                            let light = scheme == .light
+                            let w = proxy.size.width, h = proxy.size.height
+                            StudioGlow(tint: light ? Color(studio: 0x6e8ab7).opacity(0.65) : Color(studio: 0x88ccff).opacity(0.46))
+                                .frame(width: w * 1.14, height: h * 0.34).rotationEffect(.degrees(-3))
+                                .position(x: w / 2, y: h * 0.87)
+                            StudioGlow(tint: .black.opacity(light ? 0.65 : 0.96))
+                                .frame(width: w * 1.02, height: h * 0.19).rotationEffect(.degrees(-3))
+                                .position(x: w / 2 - 7, y: h * 0.88)
+                            #else
                             Ellipse().fill(.blue.opacity(0.14)).blur(radius: 12)
                                 .frame(width: proxy.size.width * 0.86, height: proxy.size.height * 0.12)
                                 .rotationEffect(.degrees(-3))
                                 .position(x: proxy.size.width / 2, y: proxy.size.height * 0.87)
+                            #endif
                         }
                     }
                     .overlay {
@@ -84,16 +97,18 @@ struct CarArt: View {
                             context.stroke(line, with: .color(.cyan.opacity(0.85)), lineWidth: 6)
                         }.opacity(lit ? 1 : 0)
                     }
-                Button {
-                    withAnimation(reducedMotion ? nil : .easeOut(duration: 0.18)) { lit.toggle() }
-                } label: {
-                    Image(systemName: "headlight.high.beam").font(.title3)
-                        .foregroundStyle(lit ? Color.accentColor : .secondary).frame(width: 38, height: 38)
+                if !studioMode {
+                    Button {
+                        withAnimation(reducedMotion ? nil : .easeOut(duration: 0.18)) { lit.toggle() }
+                    } label: {
+                        Image(systemName: "headlight.high.beam").font(.title3)
+                            .foregroundStyle(lit ? Color.accentColor : .secondary).frame(width: 38, height: 38)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(lit ? "Turn headlights off" : "Turn headlights on")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(lit ? "Turn headlights off" : "Turn headlights on")
             }
-        }.aspectRatio(1220/555, contentMode: .fit)
+        }.aspectRatio(1220.0/555.0, contentMode: .fit)
     }
 }
 
@@ -177,7 +192,7 @@ struct ServiceGrid: View {
                     Button { add(name) } label: {
                         VStack(spacing: 6) {
                             Image(systemName: icon).symbolRenderingMode(.monochrome).font(.title3)
-                            Text(name).lineLimit(1).minimumScaleFactor(0.65)
+                            Text(LocalizedStringKey(name)).lineLimit(1).minimumScaleFactor(0.65)
                             if let due {
                                 Text(due <= report.currentKM ? "Due now" : "\(due) km").foregroundStyle(.orange)
                             }

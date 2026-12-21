@@ -3,15 +3,30 @@ import GarageCore
 
 @MainActor @Observable
 final class Garage {
-    private(set) var data = GarageData()
+    private(set) var data = GarageData() {
+        didSet { updateSummary() }
+    }
+    #if os(macOS)
+    private(set) var rows: [Entry] = []
+    private(set) var report: Report?
+    #endif
     private(set) var store: GarageStore?
     private(set) var cloud = false
     private(set) var loading = false
     var failure: String?
     var syncIssue: String?
     var conflicts = [GarageConflict]()
-    var selection: UUID?
-    var quickEntry = false
+    var selection: UUID? {
+        didSet { if selection != oldValue { updateSummary() } }
+    }
+
+    private func updateSummary() {
+        #if os(macOS)
+        guard let car else { rows = []; report = nil; return }
+        rows = data.entries.filter { $0.carID == car.id }.sorted { $0.date > $1.date }
+        report = Report(car: car, entries: rows)
+        #endif
+    }
     #if CLOUD_ENABLED
     static let supportsCloud = true
     #else

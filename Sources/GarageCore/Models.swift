@@ -5,6 +5,7 @@ public struct Car: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     public var initialKM: Int
     public var photo: Data? = nil
+    public var details: String? = nil
     public init(id: UUID = UUID(), name: String, initialKM: Int = 0) {
         self.id = id
         self.name = name
@@ -29,6 +30,7 @@ public struct Entry: Codable, Equatable, Identifiable, Sendable {
     public var fullTank: Bool
     public var missedFill: Bool
     public var dueKM: Int?
+    public var fuelGrade: String? = nil
     public var receipt: Data?
     public init(id: UUID = UUID(), carID: UUID, date: Date = .now, kind: Kind = .expense,
                 category: String = "", kopecks: Int64 = 0, odometer: Int? = nil, milliliters: Int? = nil,

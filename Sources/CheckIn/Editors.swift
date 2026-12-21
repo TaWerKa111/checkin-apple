@@ -8,6 +8,7 @@ struct CarEditor: View {
     @State private var photo: Data?
     @State private var choosing = false
     @State private var name = ""
+    @State private var details = ""
     @State private var km = ""
     @State private var error = ""
     @Environment(Garage.self) private var garage
@@ -22,6 +23,11 @@ struct CarEditor: View {
                     if photo != nil { Button("Use studio car") { photo = nil } }
                 }
                 TextField("Car name", text: $name, prompt: Text("BMW 530i"))
+                #if os(macOS)
+                TextField("Серия, год и привод", text: $details, prompt: Text("G30   ·   2020   ·   xDrive"))
+                #else
+                TextField("Series, year and trim", text: $details, prompt: Text("G30   ·   2020   ·   xDrive"))
+                #endif
                 TextField("Starting mileage (km)", text: $km)
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }
@@ -42,11 +48,12 @@ struct CarEditor: View {
             .onAppear {
                 photo = original?.photo
                 name = original?.name ?? ""
+                details = original?.details ?? ""
                 km = original.map { String($0.initialKM) } ?? ""
             }
         }
         #if os(macOS)
-        .frame(width: 450, height: 450)
+        .frame(width: 470, height: 495)
         #endif
     }
     private func save() {
@@ -58,6 +65,8 @@ struct CarEditor: View {
         var data = garage.data
         var car = Car(id: original?.id ?? UUID(), name: title, initialKM: amount)
         car.photo = photo
+        let subtitle = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        car.details = subtitle.isEmpty ? nil : subtitle
         if let original {
             guard let index = data.cars.firstIndex(of: original) else { error = "Car changed. Reopen the editor."; return }
             data.cars[index] = car
@@ -196,7 +205,7 @@ struct EntryEditor: View {
             if draft.kind == .fuel {
                 guard let ml = scaled(volume, digits: 3), ml > 0 else { error = "Enter litres."; return }
                 draft.milliliters = Int(ml)
-            } else { draft.fullTank = false; draft.missedFill = false }
+            } else { draft.fullTank = false; draft.missedFill = false; draft.fuelGrade = nil }
             draft.category = draft.category.trimmingCharacters(in: .whitespacesAndNewlines)
             if draft.category.isEmpty { draft.category = draft.kind.label }
             if let index { data.entries[index] = draft } else { data.entries.append(draft) }

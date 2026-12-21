@@ -15,6 +15,14 @@ open .build/local/Build/Products/Release/CheckInMac.app
 
 The local script builds for Apple silicon and ad hoc signs the sandboxed app with file access for user-selected files. It omits networking and CloudKit. Use this build for local use. Running the SwiftPM executable directly uses a different, unsandboxed Application Support directory. For a temporary, synthetic UI check run `swift run CheckIn --visual-check` and optionally append `--light`. The debug command writes `.build/garage.png` and quits.
 
+## Mac garage
+
+The Mac window opens a fuel inspector beside the selected car. Click the inspector title to change entry type, add notes or manage an existing record. Click the car name to switch vehicles or import a CSV file. The camera opens the car editor. The subtitle is optional. Settings contains system, light and dark appearance choices.
+
+Use Command-F for journal search, Command-N for a new expense, Shift-Command-N for a car and Command-Return to save. Closing the inspector reveals quick actions. Partial fills count toward consumption only after a full-to-full interval.
+
+For an isolated UI smoke test, run \`swift run CheckIn --visual-check --save-check\` and \`swift run CheckIn --visual-check --edit-check\`. Both use a temporary garage. The visual check also accepts \`--light\`, \`--compact\`, \`--empty\`, \`--journal\`, \`--analytics\` or \`--service\`. The packaged Mac target includes the Russian localization for shared views.
+
 ## Data and recovery
 
 - GarageCore uses a Core Data SQLite store in the app container under Application Support/tech.dadg.CheckIn. All reports use local records. On iOS the directory is excluded from automatic device backups.

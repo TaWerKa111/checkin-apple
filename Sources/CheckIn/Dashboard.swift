@@ -80,9 +80,6 @@ struct Dashboard: View {
                 }
             }
         }
-        .onChange(of: garage.quickEntry, initial: true) { _, requested in
-            if requested { garage.quickEntry = false; editing = Entry(carID: car.id) }
-        }
         .garageCanvas(scheme)
         .navigationTitle(tab == "Overview" ? "Garage" : car.name)
         .toolbar {
@@ -135,7 +132,7 @@ struct Dashboard: View {
     }
 }
 
-private struct Insights: View {
+struct Insights: View {
     let report: Report
     var body: some View {
         Text("All-time spending").font(.headline).foregroundStyle(.secondary)
@@ -164,7 +161,7 @@ private struct Insights: View {
 
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).foregroundStyle(.secondary)
+            Text(LocalizedStringKey(title)).foregroundStyle(.secondary)
             Text(value).font(.title3.bold())
         }
     }
