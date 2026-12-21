@@ -3,10 +3,18 @@ import GarageCore
 
 @MainActor @Observable
 final class Garage {
+    private(set) var generation = UUID()
     private(set) var data = GarageData() {
         didSet {
+            generation = UUID()
             updateSummary()
-            if !isPreview { MaintenanceNotifications.refresh(data) }
+            if !isPreview {
+                MaintenanceNotifications.refresh(data)
+                Spotlight.shared.refresh(data)
+                #if os(iOS)
+                TripActivity.refresh(data)
+                #endif
+            }
         }
     }
     #if os(macOS)
@@ -37,10 +45,18 @@ final class Garage {
         }
     }
 
+    @ObservationIgnored var proTask: Task<Void, Never>?
     var pendingCapture: String?
     var pendingReceipt: Data?
     @ObservationIgnored weak var undoManager: UndoManager?
     private var isPreview = false
+    private(set) var recoveryBackups: RecoveryBackups?
+    private(set) var recoveryBackupIssue: String?
+    private(set) var recoveryBackupUpdate = UUID()
+    private(set) var automaticBackups = UserDefaults.standard.bool(forKey: "recoveryAutomaticBackups")
+    @ObservationIgnored private var recoveryTimer: Task<Void, Never>?
+    @ObservationIgnored private var recoveryCapture: Task<Void, Never>?
+    @ObservationIgnored private var recoveryGeneration = UUID()
     var failure: String?
     var syncIssue: String?
     var conflicts = [GarageConflict]()
@@ -81,7 +97,15 @@ final class Garage {
         #if DEBUG && os(macOS)
         if CommandLine.arguments.contains("--visual-check") { return }
         #endif
-        let requested = cloudRequested ?? UserDefaults.standard.bool(forKey: "sync")
+        stopRecoveryBackups()
+        recoveryBackups = nil
+        var requested = cloudRequested ?? UserDefaults.standard.bool(forKey: "sync")
+        #if CLOUD_ENABLED
+        if requested && data.hasBindings {
+            requested = false
+            UserDefaults.standard.set(false, forKey: "sync")
+        }
+        #endif
         var directory = URL.applicationSupportDirectory.appending(path: "tech.dadg.CheckIn")
         undoManager?.removeAllActions(withTarget: self)
         failure = nil
@@ -111,6 +135,10 @@ final class Garage {
             syncIssue = next.syncError?.localizedDescription
             next.onChange = { [weak self] in self?.refresh() }
             selectIfNeeded()
+            if !isPreview {
+                recoveryBackups = RecoveryBackups(directory: directory.appending(path: "Recovery"), keys: RecoveryKeychain())
+                startRecoveryBackups()
+            }
         } catch { failure = error.localizedDescription }
     }
 
@@ -126,6 +154,7 @@ final class Garage {
             if snapshot != data {
                 undoManager?.removeAllActions(withTarget: self)
                 data = snapshot
+                scheduleRecoveryBackup()
             }
             conflicts = try store.conflicts()
             selectIfNeeded()
@@ -137,10 +166,19 @@ final class Garage {
         try updated.validate()
         let before = data
         let priorSelection = selection
-        try store.save(updated)
-        conflicts = try store.conflicts()
+        if isPreview {
+            try store.save(updated)
+        } else {
+            try store.saveWithRecovery(updated, replacing: before)
+        }
         data = updated
+        scheduleRecoveryBackup()
+        conflicts = try store.conflicts()
         selectIfNeeded()
+        if before.proJournals != updated.proJournals {
+            undoManager?.removeAllActions(withTarget: self)
+            return
+        }
         guard before != updated else { return }
         undoManager?.registerUndo(withTarget: self) { garage in
             MainActor.assumeIsolated {
@@ -153,6 +191,94 @@ final class Garage {
             }
         }
         undoManager?.setActionName("изменение гаража")
+    }
+
+    func replaceBindings(_ journals: [ProJournal]?) throws {
+        guard let store, !loading, !cloud else { throw GarageError("Для Pro нужен локальный гараж.") }
+        var next = data
+        next.proJournals = journals
+        try next.validate()
+        try store.save(next)
+        undoManager?.removeAllActions(withTarget: self)
+        data = next
+        scheduleRecoveryBackup()
+    }
+
+    func setAutomaticBackups(_ enabled: Bool) {
+        guard recoveryBackups != nil else { return }
+        automaticBackups = enabled
+        UserDefaults.standard.set(enabled, forKey: "recoveryAutomaticBackups")
+        stopRecoveryBackups()
+        startRecoveryBackups()
+    }
+
+    func restoreTrash(_ id: UUID) throws {
+        guard let store, !cloud, !loading, !isPreview else {
+            throw GarageError("Корзину можно восстановить только в локальном гараже.")
+        }
+        // Re-read before the candidate is constructed so the restore keeps all current records.
+        data = try store.load()
+        try save(store.recoveryRestoreCandidate(id))
+    }
+
+    func restoreArchive(_ restored: GarageData, to expectedStore: GarageStore) throws {
+        guard store === expectedStore, !cloud, !loading, !isPreview else {
+            throw GarageError("Откройте пустой локальный гараж для восстановления архива.")
+        }
+        let current = try expectedStore.load()
+        guard current.cars.isEmpty, current.entries.isEmpty else {
+            throw GarageError("Для восстановления архива нужен пустой локальный гараж.")
+        }
+        data = current
+        try save(restored)
+    }
+
+    private func startRecoveryBackups() {
+        guard recoveryBackups != nil else { return }
+        maintainRecovery()
+        recoveryTimer = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(3600)) } catch { return }
+                guard let self else { return }
+                self.maintainRecovery()
+            }
+        }
+    }
+
+    private func maintainRecovery() {
+        _ = try? store?.recoveryJournal()
+        scheduleRecoveryBackup(maintain: true)
+    }
+
+    private func stopRecoveryBackups() {
+        recoveryGeneration = UUID()
+        recoveryTimer?.cancel()
+        recoveryTimer = nil
+        recoveryCapture?.cancel()
+        recoveryCapture = nil
+        recoveryBackupIssue = nil
+    }
+
+    private func scheduleRecoveryBackup(maintain: Bool = false) {
+        guard let backups = recoveryBackups, recoveryCapture == nil, !isPreview,
+              automaticBackups || maintain else { return }
+        let snapshot = data
+        let enabled = automaticBackups
+        let generation = recoveryGeneration
+        recoveryCapture = Task { [weak self] in
+            var issue: String?
+            do {
+                if enabled { try await backups.captureIfDue(snapshot) }
+                else { _ = try await backups.list() }
+            } catch {
+                issue = error.localizedDescription
+            }
+            guard let self, self.recoveryGeneration == generation, !Task.isCancelled else { return }
+            self.recoveryCapture = nil
+            self.recoveryBackupIssue = issue
+            self.recoveryBackupUpdate = UUID()
+            if enabled, issue == nil, self.data != snapshot { self.scheduleRecoveryBackup() }
+        }
     }
 }
 

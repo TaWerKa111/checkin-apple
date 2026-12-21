@@ -79,7 +79,16 @@ private struct Summary: View {
     }
 }
 
-@main struct CheckInWidget: Widget {
+@main struct CheckInWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        CheckInWidget()
+        #if os(iOS)
+        TripLiveActivity()
+        #endif
+    }
+}
+
+struct CheckInWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetSnapshot.kind, provider: Provider()) { Summary(entry: $0) }
             .configurationDisplayName("Мой гараж")

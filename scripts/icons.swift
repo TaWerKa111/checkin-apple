@@ -41,3 +41,12 @@ try JSONSerialization.data(withJSONObject: ["info":info], options: options)
     .write(to: directory.deletingLastPathComponent().appending(path: "Contents.json"))
 try JSONSerialization.data(withJSONObject: ["info":info, "images":icons], options: options)
     .write(to: directory.appending(path: "Contents.json"))
+
+let watch = root.appending(path: "Watch/Brand.xcassets/AppIcon.appiconset")
+try FileManager.default.createDirectory(at: watch, withIntermediateDirectories: true)
+try Data(contentsOf: directory.appending(path: "mobile.png")).write(to: watch.appending(path: "watch.png"))
+let watchIcon = ["idiom": "universal", "platform": "watchos", "size": "1024x1024", "filename": "watch.png"]
+try JSONSerialization.data(withJSONObject: ["info": info], options: options)
+    .write(to: watch.deletingLastPathComponent().appending(path: "Contents.json"))
+try JSONSerialization.data(withJSONObject: ["info": info, "images": [watchIcon]], options: options)
+    .write(to: watch.appending(path: "Contents.json"))

@@ -33,3 +33,8 @@ DerivedData/
 *.xcconfig
 *.xcscheme.bak
 xcuserdata/
+
+*.der
+*.pkpass
+*.crt
+Check-in-card*.json

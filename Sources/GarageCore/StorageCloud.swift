@@ -24,6 +24,7 @@ extension GarageStore {
     public func authorizeCloud(account: String) async throws {
         let current = try await Self.currentCloudAccount()
         try Task.checkCancellation()
+        guard try !hasProBindings() else { throw GarageError("Сначала отключите привязки Check-in Pro.") }
         guard current == account else { throw GarageStorageError.cloudAccountChanged }
         let owner = Data(current.utf8)
         if let bound = try setting("owner") {

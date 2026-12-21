@@ -4,6 +4,8 @@ import GarageCore
 
 struct MacVehicle: View {
     @Environment(\.colorScheme) private var scheme
+    @AppStorage("home.metrics") private var metrics = true
+    @AppStorage("home.actions") private var actions = true
     let car: Car
     let report: Report
     let editing: Bool
@@ -32,7 +34,7 @@ struct MacVehicle: View {
                         .offset(y: size * 0.071)
                 }.frame(width: width, height: height)
             }
-            if !editing {
+            if !editing && actions {
                 HStack(spacing: 14) {
                     ForEach(Kind.allCases, id: \.self) { kind in
                         Button { newEntry(kind) } label: {
@@ -43,17 +45,19 @@ struct MacVehicle: View {
                     }
                 }.padding(.bottom, 22)
             }
-            GeometryReader { proxy in
-                let compact = proxy.size.width < 550
-                HStack(spacing: 0) {
-                    readout("gauge.with.dots.needle.50percent", "Пробег", report.currentKM.formatted(), "км", compact)
-                    divider
-                    readout("fuelpump", "Расход", report.litersPer100KM?.formatted(.number.precision(.fractionLength(1))) ?? "—", "л/100 км", compact)
-                    divider
-                    let next = report.services.first?.dueKM.map { max(0, $0 - report.currentKM).formatted() }
-                    readout("wrench.and.screwdriver", "До ТО", next ?? "—", "км", compact)
-                }.frame(height: proxy.size.height).macPanel(radius: 26)
-            }.frame(height: 111)
+            if metrics {
+                GeometryReader { proxy in
+                    let compact = proxy.size.width < 550
+                    HStack(spacing: 0) {
+                        readout("gauge.with.dots.needle.50percent", "Пробег", report.currentKM.formatted(), "км", compact)
+                        divider
+                        readout("fuelpump", "Расход", report.litersPer100KM?.formatted(.number.precision(.fractionLength(1))) ?? "—", "л/100 км", compact)
+                        divider
+                        let next = report.services.first?.dueKM.map { max(0, $0 - report.currentKM).formatted() }
+                        readout("wrench.and.screwdriver", "До ТО", next ?? "—", "км", compact)
+                    }.frame(height: proxy.size.height).macPanel(radius: 26)
+                }.frame(height: 111)
+            }
         }
     }
 

@@ -424,6 +424,7 @@ struct MacEntryInspector: View {
     private var captureActions: some View {
         HStack {
             Button("Из текста", systemImage: "text.badge.plus") { capture.startText() }
+            ContinuityReceipt(capture: capture).frame(width: 25, height: 22)
             Spacer()
             if let previous = EntryDraft.lastFill(for: draft.entry.carID, in: garage.data.entries) {
                 Button("Повторить заправку", systemImage: "arrow.counterclockwise") {

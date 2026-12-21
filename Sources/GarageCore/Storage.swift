@@ -34,11 +34,16 @@ public final class GarageStore {
             }
         }
         if cloud {
+            guard try !hasProBindings() else { throw GarageError("Сначала отключите привязки Check-in Pro.") }
             let sync = GarageCloudSync(store: self)
             cloudSync = sync
             sync.connect()
         }
     }
+
+    private static let proKey = "pro-journals-v1"
+
+    func hasProBindings() throws -> Bool { try setting(Self.proKey) != nil }
 
     public func load() throws -> GarageData {
         let data = try snapshot()
@@ -55,7 +60,15 @@ public final class GarageStore {
         guard data.entries.allSatisfy({ carIDs.contains($0.carID) }) else {
             throw GarageStorageError.missingCar
         }
+        guard cloudSync == nil || !data.hasBindings else { throw GarageError("Сначала отключите iCloud.") }
         let changed = try transaction {
+            if data.proJournals != previous.proJournals {
+                if data.hasBindings {
+                    try setSetting(Self.proKey, value: JSONEncoder().encode(data.proJournals))
+                } else if let row = try row(for: "setting:" + Self.proKey) {
+                    context.delete(row)
+                }
+            }
             try apply(data.cars, comparedWith: previous.cars, prefix: "car")
             try apply(data.entries, comparedWith: previous.entries, prefix: "entry")
             return context.hasChanges
@@ -125,7 +138,11 @@ public final class GarageStore {
             }
         }
         let carIDs = Set(cars.map(\.id))
-        return GarageData(cars: cars, entries: entries.filter { carIDs.contains($0.carID) })
+        var data = GarageData(cars: cars, entries: entries.filter { carIDs.contains($0.carID) })
+        if let metadata = try setting(Self.proKey) {
+            data.proJournals = try decoder.decode([ProJournal].self, from: metadata)
+        }
+        return data
     }
 
     private func apply<Value: Codable & Equatable & Identifiable>(
