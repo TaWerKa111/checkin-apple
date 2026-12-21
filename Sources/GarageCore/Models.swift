@@ -9,6 +9,7 @@ public struct Car: Codable, Equatable, Identifiable, Sendable {
     public var studioCutout: Bool?
     public var headlights: [CGPoint]?
     public var details: String? = nil
+    public var passport: VehiclePassport?
     public init(id: UUID = UUID(), name: String, initialKM: Int = 0) {
         self.id = id
         self.name = name
@@ -61,6 +62,9 @@ public struct Entry: Codable, Equatable, Identifiable, Sendable {
 public struct GarageData: Codable, Equatable, Sendable {
     public var cars: [Car]
     public var entries: [Entry]
+    // Local store metadata. Backups retain account provenance, CloudKit never sees it.
+    public var proJournals: [ProJournal]?
+    public var hasBindings: Bool { proJournals?.isEmpty == false }
     public init(cars: [Car] = [], entries: [Entry] = []) {
         self.cars = cars
         self.entries = entries

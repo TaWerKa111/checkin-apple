@@ -22,6 +22,8 @@
 	<string>Сканирование чека для добавления в журнал.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock your local garage.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

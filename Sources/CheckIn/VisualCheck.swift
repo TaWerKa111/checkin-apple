@@ -13,6 +13,10 @@ func previewFuel(for id: UUID) -> Entry {
 
 @MainActor
 func visualCheck(_ garage: Garage) async throws {
+    if CommandLine.arguments.contains("--showroom") {
+        try await Showroom.verify()
+        print("Loaded the coupe, verified both opening doors and all three environments.")
+    }
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     var sample = Car(name: "BMW 530i", initialKM: 84312)
@@ -55,6 +59,16 @@ func visualCheck(_ garage: Garage) async throws {
     view.cacheDisplay(in: view.bounds, to: bitmap)
     guard let png = bitmap.representation(using: .png, properties: [:]) else { throw GarageError("Cannot render PNG.") }
     try png.write(to: URL(filePath: FileManager.default.currentDirectoryPath + "/.build/garage.png"))
+    if CommandLine.arguments.contains("--commands") {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                           context: nil, characters: "k", charactersIgnoringModifiers: "k",
+                                           isARepeat: false, keyCode: 40),
+              view.performKeyEquivalent(with: event) else { throw GarageError("Command palette did not open.") }
+        try await Task.sleep(for: .milliseconds(400))
+        guard try store.load() == demo else { throw GarageError("Command palette changed the garage.") }
+        print("Command-K handled without altering the garage.")
+    }
     if editing {
         // Click the third fuel grade on the 1200-point reference window.
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {

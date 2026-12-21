@@ -27,8 +27,12 @@ struct StoragePanel: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("showQuickMenu") private var showQuickMenu = true
     @AppStorage("showWidgetData") private var widget = false
+    @AppStorage("garageSpotlight") private var spotlight = false
+    @AppStorage("spotlightIssue") private var spotlightIssue = false
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("requireUnlock") private var requireUnlock = false
+    @State private var recovery = false
+    @State private var disconnect = false
     @State private var account: String?
     @State private var confirming = false
     @State private var key = ""
@@ -63,6 +67,21 @@ struct StoragePanel: View {
                     Label(garage.cloud ? "Private iCloud sync enabled" : "On this device", systemImage: garage.cloud ? "icloud" : "internaldrive")
                     if let message = garage.syncIssue { Text(message).foregroundStyle(.orange) }
                     if Garage.supportsCloud {
+                        #if CLOUD_ENABLED
+                        if garage.data.hasBindings && !garage.cloud {
+                            Button("Отключить все привязки Check-in Pro", role: .destructive) { disconnect = true }
+                                .confirmationDialog("Отвязать автомобили от сервера?", isPresented: $disconnect, titleVisibility: .visible) {
+                                    Button("Удалить привязки", role: .destructive) {
+                                        do {
+                                            try ProView.disconnectAll(garage)
+                                            status = "Привязки удалены."
+                                        } catch { status = error.localizedDescription }
+                                    }
+                                } message: {
+                                    Text("Машины и записи останутся на устройстве и сервере. Связи записей будут утрачены. При повторном подключении возможны дубликаты. Если включить iCloud, туда попадут и импортированные записи.")
+                                }
+                        }
+                        #endif
                         if garage.cloud {
                             Button(garage.syncing ? "Синхронизация…" : "Синхронизировать сейчас",
                                    systemImage: "arrow.triangle.2.circlepath", action: garage.synchronize)
@@ -77,7 +96,9 @@ struct StoragePanel: View {
                                 } catch { status = error.localizedDescription }
                             }
                         }
-                            .disabled(garage.loading)
+                            #if CLOUD_ENABLED
+                            .disabled(garage.loading || (!garage.cloud && garage.data.hasBindings))
+                            #endif
                             .confirmationDialog(garage.cloud ? "Keep your local copy and stop syncing? Existing copies stay in iCloud." :
                                 "Sync all cars, entries and receipts with your current iCloud account?", isPresented: $confirming, titleVisibility: .visible) {
                                 Button("Continue") {
@@ -112,6 +133,14 @@ struct StoragePanel: View {
                     }
                 }
                 Section("Privacy") {
+                    Toggle("Искать записи в Spotlight", isOn: $spotlight)
+                        .disabled(requireUnlock)
+                        .onChange(of: spotlight) { Spotlight.shared.refresh(garage.data) }
+                    Text("Категории записей, названия документов и гарантий и их даты будут видны в системном поиске. При включении блокировки индекс удаляется.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if spotlightIssue {
+                        Button("Повторить обновление Spotlight") { Spotlight.shared.refresh(garage.data) }
+                    }
                     #if CLOUD_ENABLED
                     Toggle("Показывать сводку в виджете", isOn: $widget)
                         .disabled(requireUnlock)
@@ -124,6 +153,14 @@ struct StoragePanel: View {
                             do {
                                 if try await authenticate() {
                                     requireUnlock.toggle()
+                                    if requireUnlock {
+                                        #if os(iOS)
+                                        UserDefaults.standard.set(false, forKey: "trip.showCost")
+                                        TripActivity.refresh(garage.data)
+                                        #endif
+                                        spotlight = false
+                                        Spotlight.shared.refresh(GarageData())
+                                    }
                                     #if CLOUD_ENABLED
                                     if requireUnlock {
                                         widget = false
@@ -134,6 +171,10 @@ struct StoragePanel: View {
                             } catch { status = error.localizedDescription }
                         }
                     }
+                }
+                Section("История и восстановление") {
+                    Button("Корзина и автоматические копии", systemImage: "clock.arrow.circlepath") { recovery = true }
+                        .sheet(isPresented: $recovery) { RecoveryView() }
                 }
                 Section("Encrypted backup") {
                     Button("Prepare backup", systemImage: "lock.doc") {
@@ -170,7 +211,8 @@ struct StoragePanel: View {
                 do {
                     guard garage.data.cars.isEmpty, !garage.cloud else { throw GarageError("Garage must be empty.") }
                     let file = try readFile(result.get(), limit: Backup.maximumBytes)
-                    try garage.save(Backup.open(file, key: restoreKey))
+                    guard let store = garage.store else { throw GarageError("Гараж недоступен.") }
+                    try garage.restoreArchive(Backup.open(file, key: restoreKey), to: store)
                     dismiss()
                 } catch { status = error.localizedDescription }
             }

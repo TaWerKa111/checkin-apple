@@ -7,6 +7,9 @@ struct CheckInApp: App {
     @AppStorage("showQuickMenu") private var showQuickMenu = true
     #endif
     init() {
+        #if os(iOS)
+        TripWatchInbox.shared.activate()
+        #endif
         #if DEBUG && os(macOS)
         if CommandLine.arguments.contains("--visual-check") {
             Task { @MainActor in
@@ -52,10 +55,16 @@ struct AccessView: View {
                 }
             } else {
                 RootView(garage: garage)
+                    #if os(iOS)
+                    .tripWatchReview(garage: garage)
+                    #endif
             }
         }
         .onChange(of: phase) { _, phase in
-            if phase == .background { authorized = false }
+            if phase == .background {
+                if requireUnlock { garage.proTask?.cancel() }
+                authorized = false
+            }
         }
         .onChange(of: requireUnlock) { _, enabled in authorized = enabled }
     }
