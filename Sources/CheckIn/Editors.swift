@@ -5,6 +5,12 @@ import Vision
 
 struct CarEditor: View {
     let original: Car?
+    var droppedPhoto: Data? = nil
+    @State private var prepared: VehiclePhoto?
+    @State private var processing = false
+    @State private var cutout = false
+    @State private var lights: [CGPoint] = []
+    @State private var initialized = false
     @State private var photo: Data?
     @State private var choosing = false
     @State private var name = ""
@@ -17,11 +23,32 @@ struct CarEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                CarArt(image: photo).frame(maxHeight: 150).frame(maxWidth: .infinity)
-                HStack {
-                    Button("Choose photo…", systemImage: "photo") { choosing = true }
-                    if photo != nil { Button("Use studio car") { photo = nil } }
-                }
+                Section {
+                    CarArt(image: photo, studioMode: true, cutout: cutout, lights: lights, place: { point in
+                        if lights.count == 2 { lights.removeAll() }
+                        lights.append(point)
+                    }).frame(maxHeight: 150).frame(maxWidth: .infinity)
+                        .overlay { if processing { ProgressView("Обрабатываем на устройстве…").padding().background(.regularMaterial, in: .rect(cornerRadius: 12)) } }
+                        .dropDestination(for: VehicleDrop.self) { files, _ in
+                            guard let data = files.first?.data, !processing else { return false }
+                            prepare(data)
+                            return true
+                        }
+                    HStack {
+                        Button("Choose photo…", systemImage: "photo") { choosing = true }
+                        if photo != nil { Button("Use studio car") { photo = nil; prepared = nil; lights = []; cutout = false } }
+                    }.buttonStyle(.borderless)
+                    if let prepared, prepared.cutout != nil {
+                        Toggle("Убрать фон", isOn: $cutout).onChange(of: cutout) {
+                            photo = cutout ? prepared.cutout : prepared.original
+                            lights = []
+                        }
+                    }
+                    if photo != nil {
+                        Text("Нажмите на фото в двух местах, чтобы расположить фары.").font(.caption).foregroundStyle(.secondary)
+                        if !lights.isEmpty { Button("Сбросить расположение фар") { lights = [] } }
+                    }
+                }.disabled(processing)
                 TextField("Car name", text: $name, prompt: Text("BMW 530i"))
                 #if os(macOS)
                 TextField("Серия, год и привод", text: $details, prompt: Text("G30   ·   2020   ·   xDrive"))
@@ -35,27 +62,45 @@ struct CarEditor: View {
             .navigationTitle(original == nil ? "New car" : "Edit car")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(processing) }
             }
             .fileImporter(isPresented: $choosing, allowedContentTypes: [.jpeg,.png,.heic]) { result in
                 do {
-                    let data = try readFile(result.get(), limit: 5_242_880)
-                    guard CGImageSourceCreateWithData(data as CFData, nil) != nil else { throw GarageError("Invalid car photo.") }
-                    photo = data
-                    error = ""
+                    prepare(try readFile(result.get(), limit: 30 * 1024 * 1024))
                 } catch { self.error = error.localizedDescription }
             }
             .onAppear {
+                guard !initialized else { return }
+                initialized = true
                 photo = original?.photo
+                cutout = original?.studioCutout ?? false
+                lights = original?.headlights ?? []
+                if let droppedPhoto { prepare(droppedPhoto) }
                 name = original?.name ?? ""
                 details = original?.details ?? ""
                 km = original.map { String($0.initialKM) } ?? ""
             }
         }
         #if os(macOS)
-        .frame(width: 470, height: 495)
+        .frame(width: 500, height: 565)
         #endif
     }
+    private func prepare(_ data: Data) {
+        guard !processing else { return }
+        processing = true
+        Task {
+            defer { processing = false }
+            do {
+                let result = try await Task.detached(priority: .userInitiated) { try VehiclePhoto.prepare(data) }.value
+                prepared = result
+                cutout = result.cutout != nil
+                photo = result.cutout ?? result.original
+                lights = []
+                error = cutout ? "" : "Не удалось отделить автомобиль. Можно сохранить исходный кадр."
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
     private func save() {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, let amount = Int(km.isEmpty ? "0" : km), (0...9_999_999).contains(amount) else {
@@ -65,6 +110,8 @@ struct CarEditor: View {
         var data = garage.data
         var car = Car(id: original?.id ?? UUID(), name: title, initialKM: amount)
         car.photo = photo
+        car.studioCutout = cutout ? true : nil
+        car.headlights = lights.isEmpty ? nil : lights
         let subtitle = details.trimmingCharacters(in: .whitespacesAndNewlines)
         car.details = subtitle.isEmpty ? nil : subtitle
         if let original {
@@ -83,61 +130,79 @@ struct EntryEditor: View {
     let original: Entry
     @Environment(Garage.self) private var garage
     @Environment(\.dismiss) private var dismiss
-    @State private var draft: Entry
-    @State private var amount: String
-    @State private var km: String
-    @State private var volume: String
-    @State private var due: String
+    @State private var draft: EntryDraft
+    @State private var capture = QuickCaptureSession()
     @State private var error = ""
     @State private var deleting = false
     @State private var choosingImage = false
-    @State private var scanning = false
+    #if os(iOS)
+    @State private var showingScanner = false
+    @State private var scannedImage: Data?
+    #endif
 
     init(entry: Entry, service: String?) {
         original = entry
-        var first = entry
-        if let service { first.category = service }
-        _draft = State(initialValue: first)
-        _amount = State(initialValue: entry.kopecks == 0 ? "" : "\(Decimal(entry.kopecks) / 100)")
-        _volume = State(initialValue: entry.milliliters.map { "\(Decimal($0) / 1000)" } ?? "")
-        _km = State(initialValue: entry.odometer.map(String.init) ?? "")
-        _due = State(initialValue: entry.dueKM.map(String.init) ?? "")
+        _draft = State(initialValue: EntryDraft(entry: entry, service: service))
     }
     private var isNew: Bool { original.category.isEmpty }
     var body: some View {
         NavigationStack {
             Form {
+                if isNew {
+                    Section {
+                        Button("Из текста", systemImage: "text.badge.plus") { capture.startText() }
+                        if let previous = EntryDraft.lastFill(for: draft.entry.carID, in: garage.data.entries) {
+                            Button("Повторить последнюю заправку", systemImage: "arrow.counterclockwise") {
+                                capture.repeatFill(previous)
+                            }
+                        }
+                    }
+                    .disabled(capture.isBusy)
+                }
                 Section {
-                    Picker("Type", selection: $draft.kind) {
+                    Picker("Type", selection: kindSelection) {
                         ForEach(Kind.allCases, id: \.self) { Text($0.label) }
                     }.pickerStyle(.segmented)
-                    DatePicker("Date", selection: $draft.date, displayedComponents: .date)
-                    if draft.kind != .mileage {
-                        TextField("Category", text: $draft.category, prompt: Text(draft.kind.label))
-                        TextField("Amount (₽)", text: $amount)
+                    DatePicker("Date", selection: $draft.entry.date, displayedComponents: .date)
+                    if draft.entry.kind != .mileage {
+                        TextField("Category", text: $draft.entry.category, prompt: Text(draft.entry.kind.label))
+                        TextField("Amount (₽)", text: $draft.amount)
                     }
-                    TextField("Odometer (km)", text: $km)
-                    if draft.kind == .fuel {
-                        TextField("Litres", text: $volume)
-                        Toggle("Full tank", isOn: $draft.fullTank)
-                        Toggle("Missed a previous fill-up", isOn: $draft.missedFill)
+                    TextField("Odometer (km)", text: $draft.mileage)
+                    if draft.entry.kind == .fuel {
+                        TextField("Litres", text: $draft.volume)
+                        Picker("Марка топлива", selection: $draft.entry.fuelGrade) {
+                            Text("Не указана").tag(nil as String?)
+                            ForEach(fuelGrades, id: \.self) { Text($0).tag(Optional($0)) }
+                        }
+                        if let rate = draft.pricePerLitre { LabeledContent("Цена за литр", value: rate) }
+                        Toggle("Full tank", isOn: $draft.entry.fullTank)
+                        Toggle("Missed a previous fill-up", isOn: $draft.entry.missedFill)
                     }
-                    if draft.kind == .service { TextField("Next service (km)", text: $due) }
-                    TextField("Notes", text: $draft.note, axis: .vertical).lineLimit(2...6)
+                    if draft.entry.kind == .service { TextField("Next service (km)", text: $draft.nextService) }
+                    TextField("Notes", text: $draft.entry.note, axis: .vertical).lineLimit(2...6)
                 }
                 Section("Receipt") {
-                    if let receipt = draft.receipt {
+                    #if os(iOS)
+                    if QuickCaptureCamera.isSupported {
+                        Button("Сканировать чек", systemImage: "doc.viewfinder") { showingScanner = true }
+                            .disabled(capture.isBusy)
+                    }
+                    #endif
+                    if let receipt = draft.entry.receipt {
                         if let source = CGImageSourceCreateWithData(receipt as CFData, nil),
                            let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
                             Image(decorative: image, scale: 2).resizable().scaledToFit().frame(maxHeight: 180)
                         }
-                        Button(scanning ? "Reading…" : "Append text to notes", systemImage: "text.viewfinder") {
-                            recognize(receipt)
-                        }.disabled(scanning)
-                        Button("Remove image", role: .destructive) { draft.receipt = nil }
+                        Button("Распознать поля чека", systemImage: "text.viewfinder") { capture.readReceipt(receipt) }
+                            .disabled(capture.isBusy)
+                        Button("Remove image", role: .destructive) { draft.entry.receipt = nil }
                     } else {
                         Button("Attach image", systemImage: "paperclip") { choosingImage = true }
+                            .disabled(capture.isBusy)
                     }
+                    if capture.scanning { ProgressView("Распознаём чек…") }
+                    if !capture.error.isEmpty { Text(capture.error).foregroundStyle(.red) }
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
                 if !isNew {
@@ -149,67 +214,70 @@ struct EntryEditor: View {
             }
             .formStyle(.grouped)
             .navigationTitle(isNew ? "New entry" : "Edit entry")
-            .onChange(of: draft.kind) { _, _ in draft.category = "" }
+            .quickCapture(capture, garage: garage, isNew: isNew, apply: apply)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { commit(delete: false) }.disabled(scanning) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { commit(delete: false) }.disabled(capture.isBusy) }
             }
             .fileImporter(isPresented: $choosingImage, allowedContentTypes: [.jpeg, .png, .heic]) { result in
-                do {
-                    let data = try readFile(result.get(), limit: 5_242_880)
-                    guard CGImageSourceCreateWithData(data as CFData, nil) != nil else { throw GarageError("Invalid image.") }
-                    draft.receipt = data
-                    error = ""
-                } catch { self.error = error.localizedDescription }
+                capture.importReceipt(result)
             }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $showingScanner, onDismiss: {
+                if let scannedImage {
+                    capture.readReceipt(scannedImage)
+                    self.scannedImage = nil
+                }
+            }) {
+                QuickCaptureCamera { result in
+                    switch result {
+                    case .success(let data): scannedImage = data
+                    case .failure(let error): capture.error = error.localizedDescription
+                    case nil: break
+                    }
+                    showingScanner = false
+                }
+                .ignoresSafeArea()
+            }
+            #endif
         }
         #if os(macOS)
         .frame(width: 510, height: 550)
         #endif
     }
 
-    private func recognize(_ image: Data) {
-        scanning = true
-        Task {
-            defer { scanning = false }
-            do {
-                let text = try await Task.detached {
-                    let request = VNRecognizeTextRequest()
-                    request.recognitionLanguages = ["ru-RU", "en-US"]
-                    try VNImageRequestHandler(data: image).perform([request])
-                    return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n") ?? ""
-                }.value
-                guard draft.receipt == image else { return }
-                if text.isEmpty { error = "No text found." }
-                else { draft.note += (draft.note.isEmpty ? "" : "\n") + text }
-            } catch { self.error = error.localizedDescription }
-        }
+    private var fuelGrades: [String] {
+        let grades = QuickCaptureParser.fuelGrades
+        guard let grade = draft.entry.fuelGrade, !grades.contains(grade) else { return grades }
+        return grades + [grade]
+    }
+
+    private var kindSelection: Binding<Kind> {
+        Binding(get: { draft.entry.kind }, set: { kind in
+            guard draft.entry.kind != kind else { return }
+            draft.entry.kind = kind
+            draft.entry.category = ""
+        })
+    }
+
+    private func apply(_ proposal: QuickCaptureProposal) {
+        proposal.apply(to: &draft)
+        error = ""
     }
 
     private func commit(delete: Bool) {
         var data = garage.data
         let index = data.entries.firstIndex(of: original)
         guard isNew || index != nil else { error = "Entry changed. Reopen the editor."; return }
-        if delete {
-            if let index { data.entries.remove(at: index) }
-        } else {
-            guard let price = draft.kind == .mileage ? 0 : scaled(amount.isEmpty && draft.kind == .service ? "0" : amount, digits: 2),
-                  (km.isEmpty && draft.kind != .mileage || Int(km) != nil),
-                  draft.kind != .service || due.isEmpty || Int(due) != nil else {
-                error = "Check the amount and mileage."; return
+        do {
+            if delete {
+                if let index { data.entries.remove(at: index) }
+            } else {
+                let updated = try draft.committed(defaultCategory: draft.entry.kind.label)
+                if let index { data.entries[index] = updated } else { data.entries.append(updated) }
             }
-            draft.kopecks = price
-            draft.odometer = Int(km)
-            draft.dueKM = draft.kind == .service ? Int(due) : nil
-            draft.milliliters = nil
-            if draft.kind == .fuel {
-                guard let ml = scaled(volume, digits: 3), ml > 0 else { error = "Enter litres."; return }
-                draft.milliliters = Int(ml)
-            } else { draft.fullTank = false; draft.missedFill = false; draft.fuelGrade = nil }
-            draft.category = draft.category.trimmingCharacters(in: .whitespacesAndNewlines)
-            if draft.category.isEmpty { draft.category = draft.kind.label }
-            if let index { data.entries[index] = draft } else { data.entries.append(draft) }
-        }
-        do { try garage.save(data); dismiss() } catch { self.error = error.localizedDescription }
+            try garage.save(data)
+            dismiss()
+        } catch { self.error = error.localizedDescription }
     }
 }

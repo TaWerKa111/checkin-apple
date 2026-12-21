@@ -54,6 +54,11 @@ public struct EntryDraft: Sendable, Equatable {
         }
         result.kopecks = kopecks
         result.odometer = try Self.parseMileage(mileage, required: entry.kind == .mileage)
+        if entry.kind != .service {
+            result.dueDate = nil
+            result.estimatedKopecks = nil
+            result.maintenanceType = nil
+        }
         result.dueKM = entry.kind == .service ? try Self.parseMileage(nextService, required: false) : nil
 
         if entry.kind == .fuel {
@@ -71,6 +76,43 @@ public struct EntryDraft: Sendable, Equatable {
         result.category = entry.category.trimmingCharacters(in: .whitespacesAndNewlines)
         if result.category.isEmpty { result.category = defaultCategory }
         return result
+    }
+
+    public mutating func applyCapture(_ capture: QuickCaptureFields) {
+        if let kind = capture.kind, kind != entry.kind {
+            entry.kind = kind
+            entry.category = ""
+        }
+        if let date = capture.date { entry.date = date }
+        if let grade = capture.fuelGrade { entry.fuelGrade = grade }
+        if let odometer = capture.odometer { mileage = String(odometer) }
+
+        var kopecks = capture.kopecks
+        var milliliters = capture.milliliters
+        if let rate = capture.pricePerLitreKopecks, rate > 0 {
+            if let total = kopecks, milliliters == nil {
+                let volume = Double(total) * 1_000 / Double(rate)
+                if (1...10_000_000).contains(volume) { milliliters = Int(volume.rounded()) }
+            } else if let volume = milliliters, kopecks == nil {
+                let total = (Double(rate) * Double(volume) / 1_000).rounded()
+                if (1...9_000_000_000_000).contains(total) { kopecks = Int64(total) }
+            }
+        }
+        if let kopecks { amount = Self.format(Decimal(kopecks) / 100, digits: 2) }
+        if let milliliters { volume = Self.format(Decimal(milliliters) / 1_000, digits: 3) }
+    }
+
+    public static func lastFill(for carID: UUID, in entries: [Entry]) -> Entry? {
+        entries.filter { $0.carID == carID && $0.kind == .fuel }.max { $0.date < $1.date }
+    }
+
+    public mutating func repeatFill(_ previous: Entry, now: Date = .now) {
+        guard previous.carID == entry.carID, previous.kind == .fuel else { return }
+        var fresh = Entry(id: entry.id, carID: entry.carID, date: now, kind: .fuel,
+                          category: previous.category, kopecks: previous.kopecks,
+                          milliliters: previous.milliliters, fullTank: previous.fullTank)
+        fresh.fuelGrade = previous.fuelGrade
+        self = EntryDraft(entry: fresh)
     }
 
     private static func parseMileage(_ text: String, required: Bool) throws -> Int? {

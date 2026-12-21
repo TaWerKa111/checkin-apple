@@ -25,6 +25,8 @@ private struct Archive: FileDocument {
 struct StoragePanel: View {
     @Environment(Garage.self) private var garage
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("showQuickMenu") private var showQuickMenu = true
+    @AppStorage("showWidgetData") private var widget = false
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("requireUnlock") private var requireUnlock = false
     @State private var account: String?
@@ -49,6 +51,7 @@ struct StoragePanel: View {
             Form {
                 #if os(macOS)
                 Section("Оформление") {
+                    Toggle("Быстрая запись в строке меню", isOn: $showQuickMenu)
                     Picker("Тема", selection: $appearance) {
                         Text("Системная").tag(0)
                         Text("Светлая").tag(1)
@@ -60,6 +63,12 @@ struct StoragePanel: View {
                     Label(garage.cloud ? "Private iCloud sync enabled" : "On this device", systemImage: garage.cloud ? "icloud" : "internaldrive")
                     if let message = garage.syncIssue { Text(message).foregroundStyle(.orange) }
                     if Garage.supportsCloud {
+                        if garage.cloud {
+                            Button(garage.syncing ? "Синхронизация…" : "Синхронизировать сейчас",
+                                   systemImage: "arrow.triangle.2.circlepath", action: garage.synchronize)
+                                .disabled(garage.syncing || garage.loading)
+                            if !garage.syncStatus.isEmpty { Text(garage.syncStatus).font(.caption) }
+                        }
                         Button(garage.cloud ? "Stop syncing" : "Enable iCloud sync") {
                             Task {
                                 do {
@@ -103,10 +112,25 @@ struct StoragePanel: View {
                     }
                 }
                 Section("Privacy") {
+                    #if CLOUD_ENABLED
+                    Toggle("Показывать сводку в виджете", isOn: $widget)
+                        .disabled(requireUnlock)
+                        .onChange(of: widget) { WidgetPublisher.update(garage.car, data: garage.data) }
+                    Text("Фото и название выбранного автомобиля, пробег, затраты и ближайшее ТО будут видны вне приложения. При блокировке сводка отключается.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    #endif
                     Button(requireUnlock ? "Turn off app lock" : "Require device authentication") {
                         Task {
                             do {
-                                if try await authenticate() { requireUnlock.toggle() }
+                                if try await authenticate() {
+                                    requireUnlock.toggle()
+                                    #if CLOUD_ENABLED
+                                    if requireUnlock {
+                                        widget = false
+                                        WidgetPublisher.update(nil, data: GarageData())
+                                    }
+                                    #endif
+                                }
                             } catch { status = error.localizedDescription }
                         }
                     }

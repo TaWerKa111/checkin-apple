@@ -17,6 +17,13 @@ func visualCheck(_ garage: Garage) async throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     var sample = Car(name: "BMW 530i", initialKM: 84312)
     sample.details = "G30   ·   2020   ·   xDrive"
+    if CommandLine.arguments.contains("--photo") {
+        guard let source = CarArt.bundle.url(forResource: "bmw-g30-studio", withExtension: "webp") else { throw GarageError("No sample.") }
+        let result = try await Task.detached { try VehiclePhoto.prepare(Data(contentsOf: source)) }.value
+        sample.photo = result.cutout ?? result.original
+        sample.studioCutout = result.cutout != nil
+        print("Image processing complete. Foreground mask: \(result.cutout != nil)")
+    }
     let store = try await GarageStore(directory: folder, cloud: false)
     var demo = GarageData(cars: [sample], entries: [
         Entry(carID: sample.id, date: .now.addingTimeInterval(-90000), kind: .fuel, category: "Заправка",
@@ -51,7 +58,7 @@ func visualCheck(_ garage: Garage) async throws {
     if editing {
         // Click the third fuel grade on the 1200-point reference window.
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            guard let click = NSEvent.mouseEvent(with: type, location: NSPoint(x: 1010, y: height - 292),
+            guard let click = NSEvent.mouseEvent(with: type, location: NSPoint(x: 964, y: height - 292),
                                                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 1,
                                                 clickCount: 1, pressure: 1) else { throw GarageError("Missing click event.") }
@@ -71,6 +78,12 @@ func visualCheck(_ garage: Garage) async throws {
               saved.contains(where: { $0.kopecks == 287840 && $0.milliliters == 40000 && $0.fuelGrade == (editing ? "АИ-98" : "АИ-95") }) else {
             throw GarageError("Save failed. Handled \(handled), rows \(saved.count).")
         }
+        guard let undo = garage.undoManager, undo.canUndo else { throw GarageError("Undo unavailable.") }
+        undo.undo()
+        guard try store.load() == demo else { throw GarageError("Undo did not restore the garage.") }
+        undo.redo()
+        guard try store.load().entries == saved else { throw GarageError("Redo did not restore the entry.") }
+        print("Undo and redo persisted.")
         print(editing ? "Edited fuel grade via inspector and saved." : "Saved new fuel entry via Command-Return.")
     }
     window.orderOut(nil)

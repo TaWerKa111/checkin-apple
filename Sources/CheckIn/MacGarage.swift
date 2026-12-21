@@ -9,6 +9,8 @@ enum MacSection: String, CaseIterable {
 private struct InspectorRequest: Identifiable {
     let entry: Entry
     var service: String?
+    var capture: String?
+    var receipt: Data?
     let id = UUID()
 }
 
@@ -24,6 +26,7 @@ struct MacGarage: View {
     @State private var pendingCar: Car?
     @State private var confirmAdd = false
     @State private var editCar = false
+    @State private var droppedPhoto: Data?
     @State private var importing = false
     @State private var query = ""
     @State private var filter: Kind?
@@ -64,15 +67,23 @@ struct MacGarage: View {
                         switch section {
                         case .garage:
                             MacVehicle(car: car, report: report, editing: editor != nil, newEntry: start)
+                                .dropDestination(for: VehicleDrop.self) { files, _ in
+                                    guard let data = files.first?.data else { return false }
+                                    droppedPhoto = data
+                                    editCar = true
+                                    return true
+                                }
                         case .journal:
                             journal(rows)
                         case .analytics:
                             ScrollView {
-                                VStack(alignment: .leading, spacing: 18) { Insights(report: report) }
+                                VStack(alignment: .leading, spacing: 18) {
+                                    InsightsView(car: car, entries: rows, report: report)
+                                }
                                     .padding(23).macPanel(radius: 24)
                             }.scrollIndicators(.never).padding(.top, 22)
                         case .service:
-                            service(report, rows: rows)
+                            service(report)
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     if let editor {
@@ -107,11 +118,15 @@ struct MacGarage: View {
             }
             Button("Отмена", role: .cancel) {}
         } message: { _ in Text("Несохранённые изменения в записи будут потеряны.") }
-        .sheet(isPresented: $editCar) { CarEditor(original: car) }
+        .onChange(of: CaptureRouter.shared.request?.id, initial: true) {
+            guard let request = CaptureRouter.shared.take() else { return }
+            present(InspectorRequest(entry: Entry(carID: car.id, kind: request.kind), capture: request.text, receipt: request.receipt))
+        }
+        .sheet(isPresented: $editCar, onDismiss: { droppedPhoto = nil }) { CarEditor(original: car, droppedPhoto: droppedPhoto) }
         .sheet(isPresented: $importing) { ImportPanel(car: car) }
         .alert("Открыть другую запись?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { request in
-            Button("Открыть", role: .destructive) { modified = false; editor = request }
+            Button("Открыть", role: .destructive) { modified = false; openEditor(request) }
             Button("Отмена", role: .cancel) {}
         } message: { _ in Text("Несохранённые изменения в текущей записи будут потеряны.") }
     }
@@ -123,7 +138,10 @@ struct MacGarage: View {
             HStack(spacing: 0) {
                 ForEach(MacSection.allCases, id: \.self) { tab in
                     Button {
-                        section = tab
+                        withAnimation(reduced ? nil : .easeOut(duration: 0.17)) {
+                            section = tab
+                            if tab != .garage && !modified { editor = nil }
+                        }
                     } label: {
                         Text(tab.rawValue).font(.system(size: compact ? 14 : 15, weight: tab == section ? .semibold : .medium))
                             .foregroundStyle(tab == section ? palette.ink : palette.steel)
@@ -183,7 +201,7 @@ struct MacGarage: View {
                 }
             }
             Spacer(minLength: 0)
-            if section == .garage && car.photo == nil { HeadlightControl() }
+            if section == .garage && (car.photo == nil || car.headlights?.isEmpty == false) { HeadlightControl() }
             MacRoundButton(title: "Фото и параметры автомобиля", icon: "camera") { editCar = true }
             if editor == nil && section != .garage {
                 MacRoundButton(title: "Новая запись", icon: "plus", tint: palette.blue) { start(.expense) }
@@ -197,7 +215,13 @@ struct MacGarage: View {
 
     private func present(_ request: InspectorRequest) {
         if editor?.entry == request.entry && editor?.service == request.service { return }
-        if modified { pending = request } else { editor = request }
+        if modified { pending = request } else { openEditor(request) }
+    }
+
+    private func openEditor(_ request: InspectorRequest) {
+        garage.pendingCapture = request.capture
+        garage.pendingReceipt = request.receipt
+        editor = request
     }
 
     private func journal(_ rows: [Entry]) -> some View {
@@ -222,26 +246,14 @@ struct MacGarage: View {
         }.padding(20).macPanel(radius: 24).padding(.top, 22)
     }
 
-    private func service(_ report: Report, rows: [Entry]) -> some View {
+    private func service(_ report: Report) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    MaintenanceView(car: car)
                     ServiceGrid(report: report) { name in
                         present(InspectorRequest(entry: Entry(carID: car.id, kind: .service), service: name))
                     }
-                    ForEach(report.services) { item in
-                        if let due = item.dueKM {
-                            Button { present(InspectorRequest(entry: item)) } label: {
-                                HStack {
-                                    Text(item.category)
-                                    Spacer()
-                                    Text(due <= report.currentKM ? "Пора на ТО" : "Через \(due - report.currentKM) км")
-                                        .foregroundStyle(due <= report.currentKM ? Color.orange : palette.steel)
-                                }
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    entryRows(rows.filter { $0.kind == .service })
                 }.padding(14)
             }
         }.macPanel(radius: 24).padding(.top, 22)

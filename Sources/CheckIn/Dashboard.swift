@@ -11,7 +11,7 @@ struct Dashboard: View {
     @State private var showCar = false
     @State private var importing = false
     @State private var query = ""
-    @State private var tab = "Overview"
+    @State private var tab = "Обзор"
     @State private var filter: Kind?
     private var entries: [Entry] {
         garage.data.entries.filter { $0.carID == car.id }.sorted { $0.date > $1.date }
@@ -22,10 +22,10 @@ struct Dashboard: View {
         let report = Report(car: car, entries: rows)
         VStack(spacing: 0) {
             Picker("View", selection: $tab) {
-                ForEach(["Overview","Journal","Analytics"], id: \.self) { Text($0) }
+                ForEach(["Обзор","Журнал","Аналитика","Сервис"], id: \.self) { Text($0) }
             }
             .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 400).padding()
-            if tab == "Journal" {
+            if tab == "Журнал" {
                 journal(rows)
             } else {
                 ScrollView {
@@ -33,18 +33,18 @@ struct Dashboard: View {
                         if let issue = garage.syncIssue {
                             Label(issue, systemImage: "icloud.slash").foregroundStyle(.orange)
                         }
-                        if tab == "Overview" {
+                        if tab == "Обзор" {
                             HStack {
                                 Text(car.name).font(.title.bold()).lineLimit(1)
                                 Spacer()
                                 Button { editing = Entry(carID: car.id, kind: .mileage) } label: {
-                                    Label("\(report.currentKM.formatted()) km", systemImage: "gauge.with.dots.needle.50percent")
+                                    Label("\(report.currentKM.formatted()) км", systemImage: "gauge.with.dots.needle.50percent")
                                         .font(.headline).monospacedDigit().foregroundStyle(.secondary)
                                 }.buttonStyle(.plain)
                             }
                             Studio(car: car, rows: rows) { kind in
                                 editing = Entry(carID: car.id, kind: kind)
-                            } analytics: { tab = "Analytics" } changePhoto: { showCar = true }
+                            } analytics: { tab = "Аналитика" } changePhoto: { showCar = true }
                             .padding(.vertical, 12)
                             ServiceGrid(report: report) { name in
                                 service = name
@@ -57,7 +57,7 @@ struct Dashboard: View {
                                     HStack {
                                         Label(item.category, systemImage: Kind.service.icon)
                                         Spacer()
-                                        Text(remaining > 0 ? "In \(remaining) km" : "Due now")
+                                        Text(remaining > 0 ? "Через \(remaining) км" : "Пора на ТО")
                                             .foregroundStyle(remaining > 0 ? Color.secondary : .orange)
                                     }
                                 }
@@ -65,7 +65,7 @@ struct Dashboard: View {
                             HStack {
                                 Text("Recent entries").font(.title2.bold())
                                 Spacer()
-                                Button("See all") { tab = "Journal" }.buttonStyle(.borderless)
+                                Button("See all") { tab = "Журнал" }.buttonStyle(.borderless)
                             }
                             if rows.isEmpty {
                                 ContentUnavailableView("No entries yet", systemImage: "book.closed",
@@ -73,15 +73,17 @@ struct Dashboard: View {
                                 Button("Import Check-in CSV", systemImage: "square.and.arrow.down") { importing = true }
                             }
                             ForEach(rows.prefix(6)) { row in entryButton(row); Divider() }
+                        } else if tab == "Сервис" {
+                            MaintenanceView(car: car)
                         } else {
-                            Insights(report: report)
+                            InsightsView(car: car, entries: rows, report: report)
                         }
                     }.padding(.horizontal, 24).padding(.vertical, 12)
                 }
             }
         }
         .garageCanvas(scheme)
-        .navigationTitle(tab == "Overview" ? "Garage" : car.name)
+        .navigationTitle(tab == "Обзор" ? "Гараж" : car.name)
         .toolbar {
             Button("New entry", systemImage: "plus") { editing = Entry(carID: car.id) }
                 .keyboardShortcut("n")
@@ -90,9 +92,17 @@ struct Dashboard: View {
                 Button("Import Check-in CSV", systemImage: "square.and.arrow.down") { importing = true }
             }
         }
-        .sheet(item: $editing, onDismiss: { service = nil }) { EntryEditor(entry: $0, service: service) }
+        .onChange(of: CaptureRouter.shared.request?.id, initial: true) { receiveCapture() }
+        .sheet(item: $editing, onDismiss: { service = nil; receiveCapture() }) { EntryEditor(entry: $0, service: service) }
         .sheet(isPresented: $showCar) { CarEditor(original: car) }
         .sheet(isPresented: $importing) { ImportPanel(car: car) }
+    }
+
+    private func receiveCapture() {
+        guard editing == nil, let request = CaptureRouter.shared.take() else { return }
+        garage.pendingCapture = request.text
+        garage.pendingReceipt = request.receipt
+        editing = Entry(carID: car.id, kind: request.kind)
     }
 
     private func journal(_ rows: [Entry]) -> some View {
@@ -125,7 +135,7 @@ struct Dashboard: View {
                 if row.receipt != nil { Image(systemName: "paperclip") }
                 VStack(alignment: .trailing, spacing: 4) {
                     if row.kind != .mileage { Text(money(row.kopecks)).bold() }
-                    if let km = row.odometer { Text("\(km.formatted()) km").foregroundStyle(.secondary) }
+                    if let km = row.odometer { Text("\(km.formatted()) км").foregroundStyle(.secondary) }
                 }.monospacedDigit()
             }.padding(.vertical, 4).contentShape(.rect)
         }.buttonStyle(.plain)
@@ -135,15 +145,9 @@ struct Dashboard: View {
 struct Insights: View {
     let report: Report
     var body: some View {
-        Text("All-time spending").font(.headline).foregroundStyle(.secondary)
-        Text(money(report.total)).font(.largeTitle.bold()).monospacedDigit()
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), alignment: .leading)], alignment: .leading, spacing: 18) {
-            metric("Logged distance", "\(report.distance.formatted()) km")
-            metric("Cost per km", report.costPerKM?.formatted(.currency(code: "RUB")) ?? "—")
-            metric("L / 100 km", report.litersPer100KM?.formatted(.number.precision(.fractionLength(1))) ?? "—")
+        if let consumption = report.litersPer100KM {
+            LabeledContent("Расход на 100 км", value: consumption.formatted(.number.precision(.fractionLength(1))) + " л")
         }
-        Text("Distance uses logged readings. Fuel economy needs two full tanks with mileage and no missed fill-ups between them.")
-            .font(.callout).foregroundStyle(.secondary)
         if !report.months.isEmpty {
             Text("Monthly spending · ₽").font(.title2.bold())
             Chart(report.months.keys.sorted(), id: \.self) { month in
@@ -156,13 +160,6 @@ struct Insights: View {
                 LabeledContent(category, value: money(report.byCategory[category] ?? 0))
                 Divider()
             }
-        }
-    }
-
-    private func metric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(LocalizedStringKey(title)).foregroundStyle(.secondary)
-            Text(value).font(.title3.bold())
         }
     }
 }

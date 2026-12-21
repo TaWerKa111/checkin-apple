@@ -2,6 +2,19 @@ import CloudKit
 import Foundation
 
 extension GarageStore {
+    public func stopCloud() async {
+        let previous = cloudSync
+        cloudSync = nil
+        await previous?.stop()
+        syncError = nil
+    }
+
+    public func syncNow() async throws -> Int {
+        guard let cloudSync else { throw GarageStorageError.cloudConsentRequired }
+        try await cloudSync.synchronize()
+        return try dirtyKeys().count
+    }
+
     /// Resolves the account to which the user's consent will apply.
     public static func currentCloudAccount() async throws -> String {
         try await GarageCloudSync.account(in: GarageCloudSync.makeContainer())
@@ -45,8 +58,22 @@ final class GarageCloudSync {
         }
     }
 
+    func stop() async {
+        // Fence off callbacks before yielding. An account-change notification may already be queued.
+        store = nil
+        monitor = nil
+        retry?.cancel()
+        let connecting = connection
+        connecting?.cancel()
+        let previous = engine
+        engine = nil
+        await previous?.cancelOperations()
+        await connecting?.value
+        assets.clean()
+    }
+
     func connect() {
-        guard connection == nil, engine == nil else { return }
+        guard store != nil, connection == nil, engine == nil else { return }
         retry?.cancel()
         retry = nil
         connection = Task { [weak self] in
@@ -129,6 +156,26 @@ final class GarageCloudSync {
         await previous?.cancelOperations()
         await connecting?.value
         connect()
+    }
+
+    func synchronize() async throws {
+        await connection?.value
+        try Task.checkCancellation()
+        guard let engine, let container, let store else {
+            throw store?.syncError ?? GarageStorageError.cloudAccountUnavailable
+        }
+        let current = try await Self.account(in: container)
+        guard engine === self.engine, current == owner else { throw GarageStorageError.cloudAccountChanged }
+        try Task.checkCancellation()
+        // Send pending changes (including zone creation) before fetching a new device's records.
+        report(nil)
+        enqueue(try store.dirtyKeys())
+        try await engine.sendChanges()
+        try Task.checkCancellation()
+        guard engine === self.engine else { throw GarageStorageError.cloudAccountChanged }
+        try await engine.fetchChanges()
+        guard engine === self.engine else { throw GarageStorageError.cloudAccountChanged }
+        if let error = store.syncError { throw error }
     }
 
     func localChanges() {
