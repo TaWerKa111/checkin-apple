@@ -116,6 +116,7 @@ struct RootView: View {
         .sheet(isPresented: $addingCar) { CarEditor(original: nil) }
         .sheet(isPresented: $settings) { StoragePanel() }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: garage.selection)
+        .modifier(SearchRouting(garage: garage))
         .environment(garage)
         .onChange(of: garage.car != nil && CaptureRouter.shared.request != nil, initial: true) {
             #if os(iOS)

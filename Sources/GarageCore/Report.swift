@@ -67,6 +67,14 @@ public struct GarageError: LocalizedError, Sendable {
 
 public extension GarageData {
     func validate() throws {
+        for car in cars { try car.passport?.validate() }
+        if let journals = proJournals {
+            guard Set(journals.map(\.scope.localCar)).count == journals.count,
+                  Set(journals.map(\.scope.remoteCar)).count == journals.count,
+                  journals.allSatisfy({ $0.scope.remoteCar > 0 && $0.scope.account > 0 }) else {
+                throw GarageError("Некорректная привязка Check-in Pro.")
+            }
+        }
         let ids = Set(cars.map(\.id))
         guard ids.count == cars.count, Set(entries.map(\.id)).count == entries.count,
               entries.count <= 1_000_000,

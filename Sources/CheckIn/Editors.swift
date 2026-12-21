@@ -108,7 +108,9 @@ struct CarEditor: View {
             return
         }
         var data = garage.data
-        var car = Car(id: original?.id ?? UUID(), name: title, initialKM: amount)
+        var car = original ?? Car(name: title)
+        car.name = title
+        car.initialKM = amount
         car.photo = photo
         car.studioCutout = cutout ? true : nil
         car.headlights = lights.isEmpty ? nil : lights

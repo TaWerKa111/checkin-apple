@@ -5,6 +5,11 @@ import GarageCore
 struct Dashboard: View {
     let car: Car
     @Environment(\.colorScheme) private var scheme
+    @AppStorage("home.maintenance") private var maintenance = true
+    @AppStorage("home.recent") private var recent = true
+    @AppStorage("home.favorite") private var favorite = GarageTool.passport
+    @State private var tool: GarageTool?
+    @State private var studio = false
     @State private var service: String?
     @Environment(Garage.self) private var garage
     @State private var editing: Entry?
@@ -46,33 +51,39 @@ struct Dashboard: View {
                                 editing = Entry(carID: car.id, kind: kind)
                             } analytics: { tab = "Аналитика" } changePhoto: { showCar = true }
                             .padding(.vertical, 12)
-                            ServiceGrid(report: report) { name in
-                                service = name
-                                editing = Entry(carID: car.id, kind: .service)
-                            }
-                            if !report.services.isEmpty {
-                                Text("Upcoming service").font(.title2.bold())
-                                ForEach(report.services) { item in
-                                    let remaining = (item.dueKM ?? 0) - report.currentKM
-                                    HStack {
-                                        Label(item.category, systemImage: Kind.service.icon)
-                                        Spacer()
-                                        Text(remaining > 0 ? "Через \(remaining) км" : "Пора на ТО")
-                                            .foregroundStyle(remaining > 0 ? Color.secondary : .orange)
+                            Button(favorite.rawValue, systemImage: favorite.icon) { openTool(favorite) }
+                                .buttonStyle(.bordered)
+                            if maintenance {
+                                ServiceGrid(report: report) { name in
+                                    service = name
+                                    editing = Entry(carID: car.id, kind: .service)
+                                }
+                                if !report.services.isEmpty {
+                                    Text("Upcoming service").font(.title2.bold())
+                                    ForEach(report.services) { item in
+                                        let remaining = (item.dueKM ?? 0) - report.currentKM
+                                        HStack {
+                                            Label(item.category, systemImage: Kind.service.icon)
+                                            Spacer()
+                                            Text(remaining > 0 ? "Через \(remaining) км" : "Пора на ТО")
+                                                .foregroundStyle(remaining > 0 ? Color.secondary : .orange)
+                                        }
                                     }
                                 }
                             }
-                            HStack {
-                                Text("Recent entries").font(.title2.bold())
-                                Spacer()
-                                Button("See all") { tab = "Журнал" }.buttonStyle(.borderless)
+                            if recent {
+                                HStack {
+                                    Text("Recent entries").font(.title2.bold())
+                                    Spacer()
+                                    Button("See all") { tab = "Журнал" }.buttonStyle(.borderless)
+                                }
+                                if rows.isEmpty {
+                                    ContentUnavailableView("No entries yet", systemImage: "book.closed",
+                                                           description: Text("Add an entry above or import your existing expenses."))
+                                    Button("Import Check-in CSV", systemImage: "square.and.arrow.down") { importing = true }
+                                }
+                                ForEach(rows.prefix(6)) { row in entryButton(row); Divider() }
                             }
-                            if rows.isEmpty {
-                                ContentUnavailableView("No entries yet", systemImage: "book.closed",
-                                                       description: Text("Add an entry above or import your existing expenses."))
-                                Button("Import Check-in CSV", systemImage: "square.and.arrow.down") { importing = true }
-                            }
-                            ForEach(rows.prefix(6)) { row in entryButton(row); Divider() }
                         } else if tab == "Сервис" {
                             MaintenanceView(car: car)
                         } else {
@@ -87,19 +98,32 @@ struct Dashboard: View {
         .toolbar {
             Button("New entry", systemImage: "plus") { editing = Entry(carID: car.id) }
                 .keyboardShortcut("n")
+            Menu("Все команды", systemImage: "square.grid.2x2") {
+                ForEach(GarageTool.allCases) { item in
+                    Button(item.rawValue, systemImage: item.icon) { openTool(item) }
+                }
+            }
             Menu("Car options", systemImage: "ellipsis.circle") {
                 Button("Edit car", systemImage: "pencil") { showCar = true }
                 Button("Import Check-in CSV", systemImage: "square.and.arrow.down") { importing = true }
             }
         }
         .onChange(of: CaptureRouter.shared.request?.id, initial: true) { receiveCapture() }
+        .sheet(item: $tool, onDismiss: receiveCapture) { ToolSheet(tool: $0, car: car) }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $studio, onDismiss: receiveCapture) { Showroom { studio = false } }
+        #endif
         .sheet(item: $editing, onDismiss: { service = nil; receiveCapture() }) { EntryEditor(entry: $0, service: service) }
         .sheet(isPresented: $showCar) { CarEditor(original: car) }
         .sheet(isPresented: $importing) { ImportPanel(car: car) }
     }
 
+    private func openTool(_ item: GarageTool) {
+        if item == .showroom { studio = true } else { tool = item }
+    }
+
     private func receiveCapture() {
-        guard editing == nil, let request = CaptureRouter.shared.take() else { return }
+        guard editing == nil, tool == nil, !studio, let request = CaptureRouter.shared.take() else { return }
         garage.pendingCapture = request.text
         garage.pendingReceipt = request.receipt
         editing = Entry(carID: car.id, kind: request.kind)

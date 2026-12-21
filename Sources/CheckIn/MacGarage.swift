@@ -18,6 +18,10 @@ struct MacGarage: View {
     @Environment(Garage.self) private var garage
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var commands = false
+    @State private var tool: GarageTool?
+    @State private var studio = false
+    @AppStorage("home.favorite") private var favorite = GarageTool.passport
     @State private var section = MacSection.garage
     @State private var editor: InspectorRequest?
     @State private var pending: InspectorRequest?
@@ -45,6 +49,7 @@ struct MacGarage: View {
         if CommandLine.arguments.contains("--visual-check") {
             fuel = previewFuel(for: car.id)
             if !CommandLine.arguments.contains("--edit-check") { fuel.category = "" }
+            if CommandLine.arguments.contains("--showroom") { _studio = State(initialValue: true) }
             if CommandLine.arguments.contains("--journal") { _section = State(initialValue: .journal) }
             if CommandLine.arguments.contains("--analytics") { _section = State(initialValue: .analytics) }
             if CommandLine.arguments.contains("--service") { _section = State(initialValue: .service) }
@@ -101,6 +106,12 @@ struct MacGarage: View {
             .background(StudioBackdrop())
             .foregroundStyle(palette.ink)
         }
+        .disabled(studio)
+        .overlay {
+            if studio { Showroom { studio = false }.transition(.opacity) }
+        }
+        .animation(reduced ? nil : .easeInOut(duration: 0.25), value: studio)
+        .sheet(item: $tool) { ToolSheet(tool: $0, car: car) }
         .ignoresSafeArea(.container, edges: .top)
         .background {
             Group {
@@ -153,6 +164,14 @@ struct MacGarage: View {
                 }
             }.padding(4).background(palette.well, in: .capsule)
             Spacer(minLength: 0)
+            MacRoundButton(title: "Все команды (⌘K)", icon: "square.grid.2x2") { commands = true }
+                .keyboardShortcut("k")
+                .popover(isPresented: $commands) {
+                    GarageCommands(open: openTool) { kind in
+                        commands = false
+                        start(kind)
+                    }
+                }
             MacRoundButton(title: "Поиск по журналу", icon: "magnifyingglass") {
                 section = .journal
                 Task { @MainActor in searching = true }
@@ -201,12 +220,18 @@ struct MacGarage: View {
                 }
             }
             Spacer(minLength: 0)
+            MacRoundButton(title: favorite.rawValue, icon: favorite.icon) { openTool(favorite) }
             if section == .garage && (car.photo == nil || car.headlights?.isEmpty == false) { HeadlightControl() }
             MacRoundButton(title: "Фото и параметры автомобиля", icon: "camera") { editCar = true }
             if editor == nil && section != .garage {
                 MacRoundButton(title: "Новая запись", icon: "plus", tint: palette.blue) { start(.expense) }
             }
         }.padding(.horizontal, compact ? 4 : 18).padding(.top, compact ? 12 : 23)
+    }
+
+    private func openTool(_ item: GarageTool) {
+        commands = false
+        if item == .showroom { studio = true } else { tool = item }
     }
 
     private func start(_ kind: Kind) {
