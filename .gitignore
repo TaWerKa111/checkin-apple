@@ -11,3 +11,25 @@ DerivedData/
 *.provisionprofile
 *.sqlite*
 *.garage
+
+# Local garage exports, backups and diagnostics
+*.db
+*.db-*
+*.csv
+*.log
+*.xcarchive/
+*.xcresult/
+*.dSYM/
+*.zip
+*.dmg
+*.ipa
+*.pkg
+*.p8
+*.pem
+*.key
+*.cer
+*.pfx
+*.keychain*
+*.xcconfig
+*.xcscheme.bak
+xcuserdata/

@@ -2,6 +2,12 @@
 
 Native garage for macOS 15+ and iOS/iPadOS 18+. The app opens an empty local garage without an account. Add a car, then use its overview, journal and analytics. The studio car and brand image come from the Check-in web client. Replace the illustration with a local photo in Edit car.
 
+## First preview
+
+The macOS preview targets Apple silicon. The ad hoc signed build keeps data local and has no CloudKit entitlement. It has not been notarized. macOS may block a downloaded copy. You can build it from source using the commands below.
+
+The [design studies](Design/Mockups/) use synthetic data. They are separate from the app and never open your garage.
+
 ## Running on Mac
 
 Use Xcode with Swift 6.4 and XcodeGen. Run from the repository root.
@@ -21,7 +27,7 @@ The Mac window opens a fuel inspector beside the selected car. Click the inspect
 
 Use Command-F for journal search, Command-N for a new expense, Shift-Command-N for a car and Command-Return to save. Closing the inspector reveals quick actions. Partial fills count toward consumption only after a full-to-full interval.
 
-For an isolated UI smoke test, run \`swift run CheckIn --visual-check --save-check\` and \`swift run CheckIn --visual-check --edit-check\`. Both use a temporary garage. The visual check also accepts \`--light\`, \`--compact\`, \`--empty\`, \`--journal\`, \`--analytics\` or \`--service\`. The packaged Mac target includes the Russian localization for shared views.
+For an isolated UI smoke test, run `swift run CheckIn --visual-check --save-check` and `swift run CheckIn --visual-check --edit-check`. Both use a temporary garage. The visual check also accepts `--light`, `--compact`, `--empty`, `--journal`, `--analytics` or `--service`. The packaged Mac target includes the Russian localization for shared views.
 
 ## Data and recovery
 
