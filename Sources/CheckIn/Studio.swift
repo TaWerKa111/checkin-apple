@@ -2,27 +2,48 @@ import SwiftUI
 import GarageCore
 import ImageIO
 
+extension Color {
+    init(studio rgb: Int) {
+        self.init(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+    }
+}
+
+struct GaragePalette {
+    private let dark: Bool
+
+    init(_ scheme: ColorScheme) { dark = scheme == .dark }
+
+    var canvas: Color { Color(studio: dark ? 0x07090d : 0xeef2f8) }
+    var surface: Color { Color(studio: dark ? 0x11151e : 0xffffff) }
+    var ink: Color { Color(studio: dark ? 0xf3f7fb : 0x092f43) }
+    var secondary: Color { Color(studio: dark ? 0xb4c5da : 0x485e72) }
+    var action: Color { Color(studio: dark ? 0x38bdf8 : 0x005bc5) }
+    var onAction: Color { Color(studio: dark ? 0x092137 : 0xffffff) }
+}
+
 extension View {
     @ViewBuilder func garageGlass(radius: CGFloat = 22) -> some View {
         modifier(GaragePanel(radius: radius))
     }
 
     func garageCanvas(_ scheme: ColorScheme) -> some View {
-        background((scheme == .dark ? Color(red: 0.035, green: 0.043, blue: 0.06) :
-            Color(red: 0.933, green: 0.949, blue: 0.973)).ignoresSafeArea())
+        background(GaragePalette(scheme).canvas.ignoresSafeArea())
     }
 }
 
 private struct GaragePanel: ViewModifier {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var opaque
     let radius: CGFloat
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius)
-        let fill = scheme == .dark ? Color(red: 0.092, green: 0.105, blue: 0.14) : Color.white
+        let fill = GaragePalette(scheme).surface
         let panel = content
-            .background(fill.opacity(0.88), in: shape)
+            .background(fill.opacity(opaque ? 1 : 0.94), in: shape)
             .overlay { shape.strokeBorder(.primary.opacity(0.075)) }
-        if #available(macOS 26, iOS 26, *) {
+        if opaque {
+            panel
+        } else if #available(macOS 26, iOS 26, *) {
             panel.background { shape.fill(.clear).glassEffect(.regular, in: shape) }
         } else {
             panel.background(.regularMaterial, in: shape)

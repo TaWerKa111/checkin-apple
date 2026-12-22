@@ -29,7 +29,7 @@ PY
 for scale in 1 2 3; do
     suffix="@$scale"x
     if [[ $scale == 1 ]]; then suffix=""; fi
-    sips -z "$((29 * scale))" "$((29 * scale))" "$root/Resources/Brand.xcassets/AppIcon.appiconset/mobile.png" \
+    sips -z "$((29 * scale))" "$((29 * scale))" "$root/Resources/WalletIcon.png" \
         --out "$stage/icon$suffix.png" >/dev/null
 done
 python3 - "$stage" <<'PY'

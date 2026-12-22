@@ -28,7 +28,7 @@ struct WelcomeTour: View {
                         .accessibilityHidden(true)
                     HStack(spacing: 6) {
                         ForEach(pages.indices, id: \.self) { i in
-                            Capsule().fill(i == step ? Color.accentColor : Color.secondary.opacity(0.24))
+                            Capsule().fill(i == step ? GaragePalette(scheme).action : Color.secondary.opacity(0.24))
                                 .frame(width: i == step ? 22 : 7, height: 7)
                         }
                     }.accessibilityLabel("Шаг \(step + 1) из \(pages.count)")
@@ -61,6 +61,6 @@ struct WelcomeTour: View {
     }
 
     private func move(_ offset: Int) {
-        withAnimation(reduced ? nil : .easeInOut(duration: 0.2)) { step += offset }
+        withAnimation(reduced ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.16)) { step += offset }
     }
 }
