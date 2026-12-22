@@ -73,7 +73,7 @@ Before distribution, exercise development sync and deploy the GarageItem record 
 
 ## Distribution
 
-`client.yml` defines the applications. `local.yml` generates a separate project for the ad hoc Mac build. `project.yml` embeds the widgets in both full builds. Regenerate the icon catalog with `swift scripts/icons.swift` after replacing the bundled logo.
+`client.yml` defines the applications. `local.yml` generates a separate project for the ad hoc Mac build. `project.yml` embeds the widgets in both full builds. After replacing the opaque 1024 × 1024 iOS icon at `Resources/Brand.xcassets/AppIcon.appiconset/mobile.png`, run `swift scripts/icons.swift` to regenerate the macOS and watchOS icons.
 
 Use the following commands with a configured Apple team and local signing profiles. Set `DEVELOPMENT_TEAM` in the environment. For direct Mac distribution, also set `NOTARY_PROFILE` to a notarytool Keychain profile name. Keep credentials outside this repository.
 

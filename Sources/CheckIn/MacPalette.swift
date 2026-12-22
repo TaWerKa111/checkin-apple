@@ -1,18 +1,18 @@
 #if os(macOS)
 import SwiftUI
 
-extension Color {
-    init(studio rgb: Int) {
-        self.init(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
-    }
-}
-
 struct MacPalette {
     let dark: Bool
-    init(_ scheme: ColorScheme) { dark = scheme == .dark }
-    var ink: Color { Color(studio: dark ? 0xf2f6ff : 0x172236) }
-    var steel: Color { Color(studio: dark ? 0xb1c2dc : 0x5e6d85) }
-    var blue: Color { Color(studio: dark ? 0x78c7ff : 0x096be5) }
+    private let palette: GaragePalette
+
+    init(_ scheme: ColorScheme) {
+        dark = scheme == .dark
+        palette = GaragePalette(scheme)
+    }
+
+    var ink: Color { palette.ink }
+    var steel: Color { palette.secondary }
+    var blue: Color { palette.action }
     var line: Color { ink.opacity(dark ? 0.14 : 0.095) }
     var selected: Color { dark ? .white.opacity(0.16) : .white.opacity(0.98) }
     var well: Color { dark ? .black.opacity(0.22) : Color(studio: 0x394b69).opacity(0.075) }
@@ -23,12 +23,18 @@ extension View {
         modifier(MacPanel(radius: radius))
     }
     func macPrimaryButton() -> some View {
-        font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 19).frame(maxWidth: .infinity).frame(height: 43)
-            .background(LinearGradient(colors: [Color(studio: 0x288cff), Color(studio: 0x0064e5)],
-                                       startPoint: .top, endPoint: .bottom), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.35)))
-            .shadow(color: Color(studio: 0x167aff).opacity(0.26), radius: 9, y: 5)
+        modifier(MacPrimaryButton())
+    }
+}
+
+private struct MacPrimaryButton: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let palette = GaragePalette(scheme)
+        content.font(.system(size: 15, weight: .semibold)).foregroundStyle(palette.onAction)
+            .padding(.horizontal, 19).frame(maxWidth: .infinity).frame(height: 44)
+            .background(palette.action, in: Capsule())
             .contentShape(Capsule())
     }
 }
@@ -45,8 +51,9 @@ private struct MacPanel: ViewModifier {
             [Color.white.opacity(0.88), Color.white.opacity(0.56)]
         content.background {
             shape.fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .opacity(opaque ? 0 : 1)
                 .background {
-                    if opaque { shape.fill(dark ? Color(studio: 0x192538) : .white) }
+                    if opaque { shape.fill(GaragePalette(scheme).surface) }
                     else if #available(macOS 26, *) { shape.fill(.clear).glassEffect(.clear, in: shape) }
                     else { shape.fill(.ultraThinMaterial) }
                 }
@@ -86,7 +93,7 @@ struct StudioBackdrop: View {
         let dusk = (6...8).contains(hour) || (17...19).contains(hour)
         let night = hour >= 20 || hour < 6
         let accent = dusk ? (dark ? 0xb2778f : 0xf4b88b) : (dark ? 0x588fcf : 0x88abdb)
-        let colors = dark ? [0x16283f, 0x0b1423, 0x080d16] : [0xfdfdfd, 0xe6edf8, 0xc6d8ee]
+        let colors = dark ? [0x16283f, 0x0b1423, 0x07090d] : [0xfdfdfd, 0xeef2f8, 0xc6d8ee]
         return GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height
             ZStack {
