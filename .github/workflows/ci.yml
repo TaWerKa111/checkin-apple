@@ -16,5 +16,5 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Run Swift tests
-        run: swift test
+      - name: Run GarageCore tests
+        run: xcodebuild test -scheme GarageCore -destination 'platform=macOS'
