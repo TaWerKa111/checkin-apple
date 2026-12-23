@@ -2,6 +2,8 @@
 
 Native personal garage for **macOS 15+**, **iOS/iPadOS 18+**, and **watchOS 11+**. Track fuel, service, ownership costs, and vehicle history locally with zero account required — or opt in to private iCloud sync or [Check-in](https://github.com/dadg-tech/checkin) Pro server sync.
 
+[Website](https://drivein.dadg.ru/) · [Live demo](https://drivein.dadg.ru/demo) · [Mac installation](https://drivein.dadg.ru/install/mac) · [Documentation](https://drivein.dadg.ru/docs)
+
 ## Features
 
 - **Fast capture** — Fuel inspector on Mac (`⌘N`, `⌘F`, `⌘K`), menu bar drafts, Shortcuts/Siri, natural-language entry parsing, local Vision receipt OCR, and Continuity Camera scanning.
