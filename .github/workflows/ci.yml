@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ vars.CHECKIN_CLOUD_CI == 'blacksmith' && 'blacksmith-6vcpu-macos-26' || 'macos-26' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run Swift tests
+        run: swift test
