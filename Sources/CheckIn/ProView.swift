@@ -1,4 +1,4 @@
-#if CLOUD_ENABLED
+#if PRO_ENABLED
 import SwiftUI
 import GarageCore
 
@@ -67,8 +67,9 @@ struct ProView: View {
                     familySection
                 } else {
                     Section("Сервер Check-in") {
-                        Text("По умолчанию гараж работает офлайн. После входа вы сможете выбрать серверный автомобиль. Данные передаются только после подтверждения.")
-                        Button("Подключиться через Telegram") { login = ProLogin() }
+                        Text("По умолчанию гараж работает офлайн. После входа вы сможете выбрать серверный автомобиль или переключиться на Pro по подписке. Данные передаются только после подтверждения.")
+                        Button("Подключиться через DADG ID") { login = ProLogin(provider: .dadg) }
+                        Button("Подключиться через Telegram") { login = ProLogin(provider: .telegram) }
                         Link("Открыть подписку Pro", destination: ProAPI.origin.appending(path: "api/v1/access/subscribe"))
                     }
                 }
@@ -129,7 +130,8 @@ struct ProView: View {
                     try await updateAccount(api, session: api.refresh(), expected: user.id)
                 }
             }
-            Button("Войти заново через Telegram") { login = ProLogin() }
+            Button("Войти заново через DADG ID") { login = ProLogin(provider: .dadg) }
+            Button("Войти заново через Telegram") { login = ProLogin(provider: .telegram) }
             Button("Отключиться", role: .destructive) {
                 run {
                     let previous = api
@@ -251,7 +253,7 @@ struct ProView: View {
         guard status.consentRequired == nil || status.consentRequired == "" else {
             throw GarageError("Откройте страницу Check-in и подтвердите согласие в окне входа.")
         }
-        guard let loggedIn = status.user else { throw GarageError("Вход через Telegram не завершён.") }
+        guard let loggedIn = status.user else { throw GarageError("Вход не завершён.") }
         let account = try await next.account()
         if user?.id != loggedIn.id { clearAccount() }
         try await updateAccount(next, session: account, expected: loggedIn.id)

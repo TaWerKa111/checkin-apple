@@ -16,7 +16,7 @@ settings:
     INFOPLIST_KEY_CFBundleDisplayName: Check-in
     INFOPLIST_KEY_NSFaceIDUsageDescription: Unlock your local garage.
     CODE_SIGN_STYLE: Automatic
-    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CLOUD_ENABLED"
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CLOUD_ENABLED PRO_ENABLED"
 targetTemplates:
   Client:
     type: application
