@@ -267,7 +267,7 @@ struct ImportPanel: View {
                 if let preview {
                     Section("\(preview.rows.count) new · \(preview.skipped) identical rows skipped") {
                         ForEach(preview.rows.prefix(8)) { entry in
-                            LabeledContent(entry.category, value: money(entry.kopecks))
+                            LabeledContent(entry.category, value: money(entry.kopecks, currency: car.effectiveCurrency))
                         }
                     }
                 }
@@ -282,7 +282,7 @@ struct ImportPanel: View {
                         guard let file else { return }
                         do {
                             var data = garage.data
-                            data.entries += try ExpenseCSV(file: file, carID: car.id, existing: data.entries).rows
+                            data.entries += try ExpenseCSV(file: file, carID: car.id, existing: data.entries, currency: car.effectiveCurrency).rows
                             try garage.save(data)
                             dismiss()
                         } catch { message = error.localizedDescription }
@@ -293,7 +293,7 @@ struct ImportPanel: View {
                 preview = nil
                 do {
                     let input = try readFile(result.get(), limit: 5_242_880)
-                    preview = try ExpenseCSV(file: input, carID: car.id, existing: garage.data.entries)
+                    preview = try ExpenseCSV(file: input, carID: car.id, existing: garage.data.entries, currency: car.effectiveCurrency)
                     file = input
                     message = ""
                 } catch { message = error.localizedDescription }
