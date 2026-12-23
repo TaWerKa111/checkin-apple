@@ -17,4 +17,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Run GarageCore tests
-        run: xcodebuild test -scheme GarageCore -destination 'platform=macOS'
+        run: |
+          rm -rf CheckIn.xcodeproj
+          xcodebuild test -scheme GarageCore -destination 'platform=macOS'
