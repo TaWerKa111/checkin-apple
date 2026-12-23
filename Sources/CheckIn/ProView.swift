@@ -123,7 +123,10 @@ struct ProView: View {
                     .interactiveDismissDisabled(busy)
                 }
             }
-            .onChange(of: chosen) { preview = nil; issued = nil; skippedUploads = [] }
+            .onChange(of: chosen) {
+                preview = nil; issued = nil; skippedUploads = []
+                dossierURL = nil; workshopURL = nil; workshopExpires = nil
+            }
             .onChange(of: offlineReady) { if !offlineReady { clearAccount() } }
         }
         .interactiveDismissDisabled(busy)

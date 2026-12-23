@@ -290,8 +290,15 @@ public struct VehicleHealthScore: Equatable, Sendable {
                                 openIssues: [(title: String, severity: IssueSeverity)] = [],
                                 now: Date = .now) -> VehicleHealthScore {
         let report = Report(car: car, entries: entries)
-        let carEntries = entries.filter { $0.carID == car.id }
-        let scheduled = carEntries.filter { $0.kind == .service && ($0.dueKM != nil || $0.dueDate != nil) }
+        let carEntries = entries.filter { $0.carID == car.id }.sorted {
+            if $0.date != $1.date { return $0.date < $1.date }
+            return ($0.odometer ?? 0) < ($1.odometer ?? 0)
+        }
+        var latestByCategory = [String: Entry]()
+        for item in carEntries where item.kind == .service {
+            latestByCategory[item.category.lowercased()] = item
+        }
+        let scheduled = latestByCategory.values.filter { $0.dueKM != nil || $0.dueDate != nil }
         guard !scheduled.isEmpty || !openIssues.isEmpty else {
             return VehicleHealthScore(score: nil, factors: [])
         }

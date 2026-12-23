@@ -55,11 +55,13 @@ struct VehicleToolsTests {
 
     @Test func evaluatesVehicleHealthScoreWithDeductionsAndPreviews() {
         let car = Car(name: "BMW G30", initialKM: 50_000)
-        var overdueOil = Entry(carID: car.id, kind: .service, category: "Масло ДВС", kopecks: 150_000, odometer: 40_000, dueKM: 49_000)
-        overdueOil.dueDate = nil
-        let health = VehicleHealthScore.evaluate(car: car, entries: [overdueOil],
+        let oldOil = Entry(carID: car.id, date: Date(timeIntervalSince1970: 1_700_000_000),
+                           kind: .service, category: "Масло ДВС", kopecks: 120_000, odometer: 30_000, dueKM: 38_000)
+        let overdueOil = Entry(carID: car.id, date: Date(timeIntervalSince1970: 1_750_000_000),
+                               kind: .service, category: "Масло ДВС", kopecks: 150_000, odometer: 40_000, dueKM: 49_000)
+        let health = VehicleHealthScore.evaluate(car: car, entries: [oldOil, overdueOil],
                                                  openIssues: [("Течь патрубка", .medium)])
-        #expect(health.score == 65) // 100 - 20 (overdue) - 15 (medium)
+        #expect(health.score == 65) // 100 - 20 (latest overdue only) - 15 (medium)
         #expect(health.factors.count == 2)
         #expect(health.factors[0].scoreIfResolved == 85)
     }
