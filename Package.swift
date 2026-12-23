@@ -1,4 +1,4 @@
-// swift-tools-version: 6.4
+// swift-tools-version: 6.3
 import PackageDescription
 let package = Package(
     name: "CheckIn", platforms: [.macOS(.v15), .iOS(.v18)],
