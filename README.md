@@ -19,7 +19,7 @@ swift test
 open .build/local/Build/Products/Release/CheckInMac.app
 ```
 
-Run `scripts/package.sh preview` for a ZIP and SHA-256 file under `.build/releases`. The local script builds for Apple silicon and ad hoc signs the sandboxed app with file access for user-selected files. It omits networking and CloudKit. Use this build for local use. Running the SwiftPM executable directly uses a different, unsandboxed Application Support directory. For a temporary, synthetic UI check run `swift run CheckIn --visual-check` and optionally append `--light`. The debug command writes `.build/garage.png` and quits.
+Run `scripts/package.sh preview` for a ZIP and SHA-256 file under `.build/releases`. The local script builds for Apple silicon and ad hoc signs the sandboxed app with file access for user-selected files. It omits networking, Associated Domains, CloudKit, widgets and Pro sync (note that Trips map search still uses Apple Maps when invoked). Use this build for local use. DADG ID sign-in (`dadg-id-swift` over `ASWebAuthenticationSession` with `webcredentials:drivein.dadg.ru`) is enabled in the provisioned `CheckIn.xcodeproj` builds once the Apple App Site Association is published on `drivein.dadg.ru`. Running the SwiftPM executable directly uses a different, unsandboxed Application Support directory. For a temporary, synthetic UI check run `swift run CheckIn --visual-check` and optionally append `--light`. The debug command writes `.build/garage.png` and quits.
 
 ## Mac garage
 

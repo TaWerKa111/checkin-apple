@@ -63,6 +63,7 @@ struct StoragePanel: View {
                     }.pickerStyle(.segmented)
                 }
                 #endif
+                DADGAccountSection()
                 Section("Storage") {
                     Label(garage.cloud ? "Private iCloud sync enabled" : "On this device", systemImage: garage.cloud ? "icloud" : "internaldrive")
                     if let message = garage.syncIssue { Text(message).foregroundStyle(.orange) }

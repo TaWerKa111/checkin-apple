@@ -1,18 +1,19 @@
-# Check-in 1.0 preview
+# Check-in 2.0 preview 1
 
-This preview runs on Apple silicon Macs with macOS 15 or newer. The ad hoc ZIP is sandboxed and offline. It has no network entitlement, CloudKit, widget extension, automatic updater, Developer ID signature or Apple notarization. macOS may prevent it from opening. The source build instructions are in the README.
+This preview runs on Apple silicon Macs with macOS 15 or newer. The ad hoc ZIP is sandboxed and keeps your garage local. It has no networking entitlement, Associated Domains, CloudKit, widget extension, automatic updater, Developer ID signature or Apple notarization. macOS may prevent a downloaded copy from opening. The source build instructions are in the README.
 
 ## Before opening an existing garage
 
-Use the previous app to make an encrypted backup. Keep its recovery key separately. The preview opens the existing store on the same Mac. Older builds do not understand new service deadlines and car effects, so avoid switching back and forth.
+Use the previous app to make an encrypted backup and save its recovery key separately. The preview opens the existing local store on the same Mac.
 
-## Try it
+## What's new in 2.0 preview 1
 
-- Drop a vehicle photo on the garage, check the locally generated cutout and tap up to two points to position the lights.
-- Open the menu bar car and enter a Russian expense description, or drop a receipt into the inspector. Check the suggested fields before saving. Use Command-Z and Shift-Command-Z to undo and redo.
-- In Service, schedule a date or mileage, log a part change or tires, track documents and opt in to local notifications.
-- In Analytics, compare periods, estimate trip and depreciation costs and share a yearly recap. Forecasts need enough history.
+- **DADG ID sign-in (`dadg-id-swift`, provisioned builds):** Optional OIDC + PKCE sign-in via system browser (`ASWebAuthenticationSession`) in **Storage and backups**, with optional passkey-only mode (`urn:dadg:acr:passkey-uv`) and local Keychain storage. Requires a provisioned build with `webcredentials:drivein.dadg.ru` and a matching Apple App Site Association on `drivein.dadg.ru`.
+- **DADG Loose Ink identity:** Updated app icons, studio palette, and shared control colors (`dadg-brand`).
+- **Local recovery & backups:** Automatic daily encrypted backups (up to 7 copies / 30 days / 1 GiB) with Keychain keys, plus a 30-day Trash for deleted journal entries.
+- **Garage tools (`⌘K`):** Vehicle passport with opt-in sale PDF export, finance & budget planner with an on-device assistant, 3D RealityKit coupe showroom, Continuity Camera receipt import, Trips (with user-initiated Apple Maps search), opt-in Spotlight indexing, and Apple Wallet vehicle card export.
+- **Check-in Pro & family (provisioned builds):** Opt-in sync with Check-in Pro servers (mutually exclusive with private iCloud sync).
 
 ## Provisioned builds
 
-The Xcode targets also include an iPhone and iPad app, receipt scanning, private iCloud sync and small and medium widgets. Widget summaries are opt-in and disabled by the app lock. Provisioning, production CloudKit deployment and real-device checks are required before distribution.
+The full Xcode targets (`CheckIn.xcodeproj`) include the iPhone/iPad app, watchOS companion drafts, widgets, DADG ID sign-in (`webcredentials:drivein.dadg.ru`), private iCloud sync, and Check-in Pro sync. Provisioning, Developer ID notarization, Apple App Site Association, production CloudKit deployment, and real-device checks are required before public distribution.
