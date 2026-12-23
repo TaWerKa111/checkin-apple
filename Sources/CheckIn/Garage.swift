@@ -309,6 +309,14 @@ extension Kind {
     }
 }
 
-func money(_ value: Int64) -> String {
-    (Decimal(value) / 100).formatted(.currency(code: "RUB").precision(.fractionLength(value % 100 == 0 ? 0 : 2)))
+func currentUnitPreferences() -> UnitPreferences {
+    let defaults = UserDefaults.standard
+    let distance = DistanceUnit(rawValue: defaults.string(forKey: "units.distance") ?? "") ?? .km
+    let volume = VolumeUnit(rawValue: defaults.string(forKey: "units.volume") ?? "") ?? .liters
+    let economy = EconomyUnit(rawValue: defaults.string(forKey: "units.economy") ?? "") ?? .lPer100KM
+    return UnitPreferences(distance: distance, volume: volume, economy: economy)
+}
+
+func money(_ value: Int64, currency: LedgerCurrency = .rub) -> String {
+    currency.format(minor: value)
 }

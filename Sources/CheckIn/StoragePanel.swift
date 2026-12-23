@@ -31,6 +31,9 @@ struct StoragePanel: View {
     @AppStorage("spotlightIssue") private var spotlightIssue = false
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("requireUnlock") private var requireUnlock = false
+    @AppStorage("units.distance") private var distanceUnitRaw = DistanceUnit.km.rawValue
+    @AppStorage("units.volume") private var volumeUnitRaw = VolumeUnit.liters.rawValue
+    @AppStorage("units.economy") private var economyUnitRaw = EconomyUnit.lPer100KM.rawValue
     @State private var recovery = false
     @State private var disconnect = false
     @State private var account: String?
@@ -63,6 +66,24 @@ struct StoragePanel: View {
                     }.pickerStyle(.segmented)
                 }
                 #endif
+                Section("Единицы измерения") {
+                    Picker("Расстояние", selection: $distanceUnitRaw) {
+                        ForEach(DistanceUnit.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                    Picker("Объём топлива", selection: $volumeUnitRaw) {
+                        ForEach(VolumeUnit.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                    Picker("Расход топлива", selection: $economyUnitRaw) {
+                        ForEach(EconomyUnit.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                    let prefs = UnitPreferences(
+                        distance: DistanceUnit(rawValue: distanceUnitRaw) ?? .km,
+                        volume: VolumeUnit(rawValue: volumeUnitRaw) ?? .liters,
+                        economy: EconomyUnit(rawValue: economyUnitRaw) ?? .lPer100KM
+                    )
+                    Text("Пример: \(prefs.formatDistance(km: 100_000)) · \(prefs.formatVolume(milliliters: 50_000)) · \(prefs.formatEconomy(litersPer100KM: 9.5) ?? "")")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 DADGAccountSection()
                 Section("Storage") {
                     Label(garage.cloud ? "Private iCloud sync enabled" : "On this device", systemImage: garage.cloud ? "icloud" : "internaldrive")

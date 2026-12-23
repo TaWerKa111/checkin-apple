@@ -10,10 +10,13 @@ public struct Car: Codable, Equatable, Identifiable, Sendable {
     public var headlights: [CGPoint]?
     public var details: String? = nil
     public var passport: VehiclePassport?
-    public init(id: UUID = UUID(), name: String, initialKM: Int = 0) {
+    public var currency: LedgerCurrency? = nil
+    public var effectiveCurrency: LedgerCurrency { currency ?? .rub }
+    public init(id: UUID = UUID(), name: String, initialKM: Int = 0, currency: LedgerCurrency? = nil) {
         self.id = id
         self.name = name
         self.initialKM = initialKM
+        self.currency = currency
     }
 }
 
@@ -39,6 +42,7 @@ public struct Entry: Codable, Equatable, Identifiable, Sendable {
     public var estimatedKopecks: Int64? = nil
     public var fuelGrade: String? = nil
     public var receipt: Data?
+    public var fx: EntryFX? = nil
     public init(id: UUID = UUID(), carID: UUID, date: Date = .now, kind: Kind = .expense,
                 category: String = "", kopecks: Int64 = 0, odometer: Int? = nil, milliliters: Int? = nil,
                 note: String = "", fullTank: Bool = false, missedFill: Bool = false,

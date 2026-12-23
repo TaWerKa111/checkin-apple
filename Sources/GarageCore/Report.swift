@@ -69,8 +69,9 @@ public extension GarageData {
     func validate() throws {
         for car in cars { try car.passport?.validate() }
         if let journals = proJournals {
+            let remoteKeys = Set(journals.map { "\($0.scope.effectiveOrigin)#\($0.scope.remoteCar)" })
             guard Set(journals.map(\.scope.localCar)).count == journals.count,
-                  Set(journals.map(\.scope.remoteCar)).count == journals.count,
+                  remoteKeys.count == journals.count,
                   journals.allSatisfy({ $0.scope.remoteCar > 0 && $0.scope.account > 0 }) else {
                 throw GarageError("Некорректная привязка Check-in Pro.")
             }
