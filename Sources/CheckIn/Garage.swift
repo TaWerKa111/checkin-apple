@@ -100,7 +100,7 @@ final class Garage {
         stopRecoveryBackups()
         recoveryBackups = nil
         var requested = cloudRequested ?? UserDefaults.standard.bool(forKey: "sync")
-        #if CLOUD_ENABLED
+        #if PRO_ENABLED || CLOUD_ENABLED
         if requested && data.hasBindings {
             requested = false
             UserDefaults.standard.set(false, forKey: "sync")
