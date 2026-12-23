@@ -4,11 +4,24 @@ public struct ProScope: Codable, Equatable, Sendable {
     public let localCar: UUID
     public let account: Int64
     public let remoteCar: Int64
+    public let origin: String?
 
-    public init(localCar: UUID, account: Int64, remoteCar: Int64) {
+    public var effectiveOrigin: String {
+        origin ?? ProAPI.origin.absoluteString
+    }
+
+    public init(localCar: UUID, account: Int64, remoteCar: Int64, origin: String? = nil) {
         self.localCar = localCar
         self.account = account
         self.remoteCar = remoteCar
+        self.origin = origin == ProAPI.origin.absoluteString ? nil : origin
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.localCar == rhs.localCar &&
+        lhs.account == rhs.account &&
+        lhs.remoteCar == rhs.remoteCar &&
+        lhs.effectiveOrigin == rhs.effectiveOrigin
     }
 }
 
@@ -17,7 +30,7 @@ public struct ProRecord: Codable, Equatable, Sendable {
         case expense = "expenses", service = "service-logs", mileage = "odometer"
     }
 
-    let route: Route
+    public let route: Route
     let day: String
     let category: String
     let title: String
@@ -28,13 +41,14 @@ public struct ProRecord: Codable, Equatable, Sendable {
     var full = false
     var missed = false
 
-    func payload() throws -> Data {
+    func payload(ledgerCurrency: LedgerCurrency = .rub) throws -> Data {
         struct Expense: Encodable {
             let date, category, subcategory, comment: String
             let amountKopecks: Int64
             let odometerKm: Int?
             let liters: Double?
             let isFullTank, missedPrevious: Bool
+            let ledgerCurrency: String?
         }
         struct Service: Encodable {
             let doneDate, title, comment: String
@@ -50,7 +64,8 @@ public struct ProRecord: Codable, Equatable, Sendable {
         case .expense: return try encoder.encode(Expense(date: day, category: category,
             subcategory: title == category ? "" : title, comment: note,
             amountKopecks: amount, odometerKm: km, liters: ml.map { Double($0) / 1000 },
-            isFullTank: full, missedPrevious: missed))
+            isFullTank: full, missedPrevious: missed,
+            ledgerCurrency: ledgerCurrency == .rub ? nil : ledgerCurrency.rawValue))
         case .service: return try encoder.encode(Service(doneDate: day, title: title, comment: note,
             amountKopecks: amount == 0 ? nil : amount, odometerKm: km))
         case .mileage: return try encoder.encode(Mileage(recordedDate: day, odometerKm: km))
@@ -152,6 +167,8 @@ public struct ProPlan: Equatable, Sendable {
     public let uploads: [ProUpload]
     public let downloads: [ProRemoteRecord]
     public let updates: [Update]
+    public let deletions: [RemoteDeletion]
+    public let attachmentUploads: [AttachmentUpload]
     public let notices: [String]
 
     public struct Update: Equatable, Identifiable, Sendable {
@@ -160,7 +177,21 @@ public struct ProPlan: Equatable, Sendable {
         public var id: UUID { localID }
     }
 
-    public var hasChanges: Bool { !uploads.isEmpty || !downloads.isEmpty || !updates.isEmpty }
+    public struct RemoteDeletion: Equatable, Identifiable, Sendable {
+        public let localID: UUID
+        public let remote: ProRemoteRecord
+        public var id: String { remote.key }
+    }
+
+    public struct AttachmentUpload: Equatable, Identifiable, Sendable {
+        public let localID: UUID
+        public let remote: ProRemoteRecord
+        public var id: UUID { localID }
+    }
+
+    public var hasChanges: Bool {
+        !uploads.isEmpty || !downloads.isEmpty || !updates.isEmpty || !deletions.isEmpty || !attachmentUploads.isEmpty
+    }
 }
 
 public struct ProJournal: Codable, Equatable, Sendable {
@@ -175,7 +206,7 @@ public struct ProJournal: Codable, Equatable, Sendable {
 
     public init(scope: ProScope) { self.scope = scope }
 
-    public func plan(entries: [Entry], remote: [ProRemoteRecord], writable: Bool) -> ProPlan {
+    public func plan(entries: [Entry], remote: [ProRemoteRecord], writable: Bool, includeDeletions: Bool = false) -> ProPlan {
         let local = entries.filter { $0.carID == scope.localCar }
         let localByID = Dictionary(uniqueKeysWithValues: local.map { ($0.id, ProRecord.project($0)) })
         let remoteByKey = Dictionary(grouping: remote, by: \.key).compactMapValues { $0.count == 1 ? $0.first : nil }
@@ -190,6 +221,8 @@ public struct ProJournal: Codable, Equatable, Sendable {
         var uploads: [ProUpload] = []
         var downloads: [ProRemoteRecord] = []
         var updates: [ProPlan.Update] = []
+        var deletions: [ProPlan.RemoteDeletion] = []
+        var attachmentUploads: [ProPlan.AttachmentUpload] = []
         var notices: [String] = []
         for row in local {
             if row.maintenanceType?.isDocument == true {
@@ -208,6 +241,8 @@ public struct ProJournal: Codable, Equatable, Sendable {
                         }
                     } else if record != link.local || remoteByKey[previous.key] == nil {
                         notices.append("Запись оставлена без изменений: \(record.description). Серверная версия изменилась или вне доступной истории.")
+                    } else if writable, row.receipt != nil, let current = remoteByKey[previous.key], current.attachments == 0 {
+                        attachmentUploads.append(.init(localID: row.id, remote: current))
                     }
                 } else if record == link.local, writable {
                     uploads.append(.init(localID: row.id, record: record))
@@ -228,6 +263,14 @@ public struct ProJournal: Codable, Equatable, Sendable {
                 updates.append(.init(localID: id, remote: current))
             } else if link.remote == nil {
                 notices.append("Отправка не подтверждена. Локальная запись отсутствует: \(link.local.description).")
+            } else if includeDeletions, writable, let previous = link.remote,
+                      previous.record.route != .mileage,
+                      let current = remoteByKey[previous.key] {
+                if current.revision == previous.revision {
+                    deletions.append(.init(localID: id, remote: current))
+                } else {
+                    notices.append("Удаление пропущено: серверная запись изменилась (\(current.record.description)).")
+                }
             }
         }
         let pending = Dictionary(grouping: links.values.filter { $0.remote == nil }.map(\.local), by: \.day)
@@ -249,7 +292,11 @@ public struct ProJournal: Codable, Equatable, Sendable {
             ($0.record.day, $0.record.km ?? 0, $0.id.uuidString) <
                 ($1.record.day, $1.record.km ?? 0, $1.id.uuidString)
         }, downloads: downloads.sorted { $0.key < $1.key },
-                     updates: updates, notices: notices)
+                     updates: updates, deletions: deletions, attachmentUploads: attachmentUploads, notices: notices)
+    }
+
+    public mutating func finishDeletion(_ deletion: ProPlan.RemoteDeletion) {
+        links.removeValue(forKey: deletion.localID)
     }
 
     public mutating func stage(_ upload: ProUpload) {
@@ -305,7 +352,7 @@ public extension GarageData {
             }
             return existing
         }
-        guard !journals.contains(where: { $0.scope.remoteCar == scope.remoteCar }) else {
+        guard !journals.contains(where: { $0.scope.remoteCar == scope.remoteCar && $0.scope.effectiveOrigin == scope.effectiveOrigin }) else {
             throw GarageError("Этот серверный автомобиль уже связан с другим локальным автомобилем.")
         }
         return ProJournal(scope: scope)

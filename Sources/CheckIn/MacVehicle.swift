@@ -48,13 +48,20 @@ struct MacVehicle: View {
             if metrics {
                 GeometryReader { proxy in
                     let compact = proxy.size.width < 550
+                    let units = currentUnitPreferences()
+                    let odoValue = Int(units.distance.fromKM(Double(report.currentKM)).rounded()).formatted()
+                    let economyValue = report.litersPer100KM
+                        .flatMap { units.economy.convert(litersPer100KM: $0) }
+                        .map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "—"
+                    let next = report.services.first?.dueKM.map {
+                        Int(units.distance.fromKM(Double(max(0, $0 - report.currentKM))).rounded()).formatted()
+                    }
                     HStack(spacing: 0) {
-                        readout("gauge.with.dots.needle.50percent", "Пробег", report.currentKM.formatted(), "км", compact)
+                        readout("gauge.with.dots.needle.50percent", "Пробег", odoValue, units.distance.label, compact)
                         divider
-                        readout("fuelpump", "Расход", report.litersPer100KM?.formatted(.number.precision(.fractionLength(1))) ?? "—", "л/100 км", compact)
+                        readout("fuelpump", "Расход", economyValue, units.economy.label, compact)
                         divider
-                        let next = report.services.first?.dueKM.map { max(0, $0 - report.currentKM).formatted() }
-                        readout("wrench.and.screwdriver", "До ТО", next ?? "—", "км", compact)
+                        readout("wrench.and.screwdriver", "До ТО", next ?? "—", units.distance.label, compact)
                     }.frame(height: proxy.size.height).macPanel(radius: 26)
                 }.frame(height: 111)
             }
