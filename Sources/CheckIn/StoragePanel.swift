@@ -67,22 +67,26 @@ struct StoragePanel: View {
                 Section("Storage") {
                     Label(garage.cloud ? "Private iCloud sync enabled" : "On this device", systemImage: garage.cloud ? "icloud" : "internaldrive")
                     if let message = garage.syncIssue { Text(message).foregroundStyle(.orange) }
-                    if Garage.supportsCloud {
-                        #if CLOUD_ENABLED
-                        if garage.data.hasBindings && !garage.cloud {
-                            Button("Отключить все привязки Check-in Pro", role: .destructive) { disconnect = true }
-                                .confirmationDialog("Отвязать автомобили от сервера?", isPresented: $disconnect, titleVisibility: .visible) {
-                                    Button("Удалить привязки", role: .destructive) {
-                                        do {
-                                            try ProView.disconnectAll(garage)
-                                            status = "Привязки удалены."
-                                        } catch { status = error.localizedDescription }
-                                    }
-                                } message: {
-                                    Text("Машины и записи останутся на устройстве и сервере. Связи записей будут утрачены. При повторном подключении возможны дубликаты. Если включить iCloud, туда попадут и импортированные записи.")
+                    #if PRO_ENABLED || CLOUD_ENABLED
+                    if garage.data.hasBindings && !garage.cloud {
+                        Button("Отключить все привязки Check-in Pro", role: .destructive) { disconnect = true }
+                            .confirmationDialog("Отвязать автомобили от сервера?", isPresented: $disconnect, titleVisibility: .visible) {
+                                Button("Удалить привязки", role: .destructive) {
+                                    do {
+                                        #if PRO_ENABLED
+                                        try ProView.disconnectAll(garage)
+                                        #else
+                                        try garage.replaceBindings(nil)
+                                        #endif
+                                        status = "Привязки удалены."
+                                    } catch { status = error.localizedDescription }
                                 }
-                        }
-                        #endif
+                            } message: {
+                                Text("Машины и записи останутся на устройстве и сервере. Связи записей будут утрачены. При повторном подключении возможны дубликаты. Если включить iCloud, туда попадут и импортированные записи.")
+                            }
+                    }
+                    #endif
+                    if Garage.supportsCloud {
                         if garage.cloud {
                             Button(garage.syncing ? "Синхронизация…" : "Синхронизировать сейчас",
                                    systemImage: "arrow.triangle.2.circlepath", action: garage.synchronize)
@@ -97,7 +101,7 @@ struct StoragePanel: View {
                                 } catch { status = error.localizedDescription }
                             }
                         }
-                            #if CLOUD_ENABLED
+                            #if PRO_ENABLED || CLOUD_ENABLED
                             .disabled(garage.loading || (!garage.cloud && garage.data.hasBindings))
                             #endif
                             .confirmationDialog(garage.cloud ? "Keep your local copy and stop syncing? Existing copies stay in iCloud." :
