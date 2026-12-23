@@ -43,7 +43,7 @@ struct Dashboard: View {
                                 Text(car.name).font(.title.bold()).lineLimit(1)
                                 Spacer()
                                 Button { editing = Entry(carID: car.id, kind: .mileage) } label: {
-                                    Label("\(report.currentKM.formatted()) км", systemImage: "gauge.with.dots.needle.50percent")
+                                    Label(currentUnitPreferences().formatDistance(km: report.currentKM), systemImage: "gauge.with.dots.needle.50percent")
                                         .font(.headline).monospacedDigit().foregroundStyle(.secondary)
                                 }.buttonStyle(.plain)
                             }
@@ -169,8 +169,9 @@ struct Dashboard: View {
 struct Insights: View {
     let report: Report
     var body: some View {
-        if let consumption = report.litersPer100KM {
-            LabeledContent("Расход на 100 км", value: consumption.formatted(.number.precision(.fractionLength(1))) + " л")
+        if let consumption = report.litersPer100KM,
+           let formatted = currentUnitPreferences().formatEconomy(litersPer100KM: consumption) {
+            LabeledContent("Расход топлива", value: formatted)
         }
         if !report.months.isEmpty {
             Text("Monthly spending · ₽").font(.title2.bold())

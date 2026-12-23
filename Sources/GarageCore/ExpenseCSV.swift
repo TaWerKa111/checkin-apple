@@ -4,7 +4,7 @@ public struct ExpenseCSV {
     public let rows: [Entry]
     public let skipped: Int
 
-    public init(file: Data, carID: UUID, existing: [Entry]) throws {
+    public init(file: Data, carID: UUID, existing: [Entry], currency: LedgerCurrency = .rub) throws {
         guard file.count <= 5_242_880, var text = String(data: file, encoding: .utf8) else {
             throw GarageError("Choose a UTF-8 CSV file up to 5 MB.")
         }
@@ -14,7 +14,7 @@ public struct ExpenseCSV {
         guard let first = records.first, records.count > 1, records.count <= 10_001 else {
             throw GarageError("Expected a header and 1 to 10,000 expenses.")
         }
-        let header = first.map { $0.lowercased() }
+        let header = first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
         var additions = [Entry]()
         var seen = Dictionary(grouping: existing.filter { $0.carID == carID }, by: Signature.init).mapValues { $0.count }
         let formatter = DateFormatter()
@@ -26,14 +26,28 @@ public struct ExpenseCSV {
             guard fields.count == header.count else { throw issue }
             func value(_ names: String...) -> String {
                 guard let i = header.firstIndex(where: names.contains) else { return "" }
-                return fields[i]
+                return fields[i].trimmingCharacters(in: .whitespaces)
             }
             func flag(_ string: String) -> Bool { ["true", "1", "да", "yes"].contains(string.lowercased()) }
             let day = value("date", "дата")
             formatter.dateFormat = day.contains(".") ? "dd.MM.yyyy" : day.count == 7 ? "yyyy-MM" : "yyyy-MM-dd"
             let category = value("category", "категория")
+            let rawAmount = currency == .rub
+                ? value(currency.csvAmountColumn, "amount_rub", "сумма_руб", "amount")
+                : value(currency.csvAmountColumn)
             guard let date = formatter.date(from: day), formatter.string(from: date) == day,
-                  !category.isEmpty, let money = scaled(value("amount_rub", "сумма_руб"), digits: 2) else { throw issue }
+                  !category.isEmpty, let money = scaled(rawAmount, digits: 2) else { throw issue }
+            var fx: EntryFX?
+            let origCurrText = value("original_currency").uppercased()
+            let origAmtText = value("original_amount")
+            let rateText = value("exchange_rate")
+            if !origCurrText.isEmpty || !origAmtText.isEmpty || !rateText.isEmpty {
+                guard let origCurr = LedgerCurrency(rawValue: origCurrText),
+                      let origMinor = scaled(origAmtText, digits: 2),
+                      let rate = Double(rateText.replacingOccurrences(of: ",", with: ".")),
+                      rate.isFinite, rate > 0 else { throw issue }
+                fx = EntryFX(originalCurrency: origCurr, originalMinor: origMinor, rate: rate)
+            }
             let liters = value("liters", "литры")
             let km = value("odometer_km", "пробег_км")
             let volume = scaled(liters, digits: 3).flatMap(Int.init(exactly:))
@@ -50,15 +64,16 @@ public struct ExpenseCSV {
             }
             let kind: Kind = ["fuel","топливо"].contains(category.lowercased()) || volume != nil ? .fuel :
                 (["service", "maintenance", "то", "обслуживание"].contains(category.lowercased()) ? .service : .expense)
-            let entry = Entry(carID: carID, date: date, kind: kind, category: category, kopecks: money,
+            var entry = Entry(carID: carID, date: date, kind: kind, category: category, kopecks: money,
                               odometer: Int(km), milliliters: volume, note: note,
                               fullTank: flag(value("is_full_tank","полный_бак")),
                               missedFill: flag(value("missed_previous","пропуск_заправки")))
+            entry.fx = fx
             let signature = Signature(entry)
             if seen[signature, default: 0] > 0 { seen[signature, default: 0] -= 1 }
             else { additions.append(entry) }
         }
-        try GarageData(cars: [Car(id: carID, name: "Import")], entries: additions).validate()
+        try GarageData(cars: [Car(id: carID, name: "Import", currency: currency)], entries: additions).validate()
         rows = additions
         skipped = records.count - 1 - rows.count
     }

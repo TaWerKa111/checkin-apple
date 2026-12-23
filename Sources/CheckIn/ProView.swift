@@ -14,15 +14,24 @@ struct ProView: View {
     @Environment(Garage.self) private var garage
     @Environment(\.dismiss) private var dismiss
 
+    @AppStorage(ProAPI.customOriginDefaultsKey) private var customServerText = ""
     @State private var login: ProLogin?
     @State private var api: ProAPI?
     @State private var user: ProAPI.User?
     @State private var access: ProAPI.Access?
     @State private var cars: [ProAPI.RemoteCar] = []
     @State private var chosen: Int64?
+    @State private var syncDeletions = false
     @State private var preview: Preview?
     @State private var skippedUploads: Set<UUID> = []
     @State private var family: ProAPI.Family?
+    @State private var dossierURL: URL?
+    @State private var workshopURL: URL?
+    @State private var workshopExpires: String?
+    @State private var shareIncludeCosts = false
+    @State private var calendarState: ProAPI.CalendarFeedState?
+    @State private var calendarURL: URL?
+    @State private var confirmingCalendarRotate = false
     @State private var code = ""
     @State private var issued: URL?
     @State private var issueKeys: [Int64: UUID] = [:]
@@ -39,6 +48,10 @@ struct ProView: View {
 
     private enum Action {
         case sync, addCar, issue, revokeInvite(Int64), revokeMember(Int64), redeem
+    }
+
+    private var activeOrigin: URL {
+        (try? ProAPI.validatedOrigin(customServerText)) ?? ProAPI.origin
     }
 
     private var remoteCar: ProAPI.RemoteCar? { cars.first { $0.id == chosen } }
@@ -65,12 +78,14 @@ struct ProView: View {
                         Section { Text("Синхронизация доступна участникам Pro и семейным редакторам.") }
                     }
                     familySection
+                    sharingAndCalendarSection
                 } else {
                     Section("Сервер Check-in") {
-                        Text("По умолчанию гараж работает офлайн. После входа вы сможете выбрать серверный автомобиль или переключиться на Pro по подписке. Данные передаются только после подтверждения.")
-                        Button("Подключиться через DADG ID") { login = ProLogin(provider: .dadg) }
-                        Button("Подключиться через Telegram") { login = ProLogin(provider: .telegram) }
-                        Link("Открыть подписку Pro", destination: ProAPI.origin.appending(path: "api/v1/access/subscribe"))
+                        Text("По умолчанию используется drivein.dadg.ru. Вы также можете указать адрес своего self-hosted сервера Check-in.")
+                        TextField("Адрес сервера (необязательно)", text: $customServerText, prompt: Text(ProAPI.origin.absoluteString))
+                        Button("Подключиться через DADG ID") { startLogin(.dadg) }
+                        Button("Подключиться через Telegram") { startLogin(.telegram) }
+                        Link("Открыть подписку Pro", destination: activeOrigin.appending(path: "api/v1/access/subscribe"))
                     }
                 }
                 if busy { ProgressView() }
@@ -130,8 +145,8 @@ struct ProView: View {
                     try await updateAccount(api, session: api.refresh(), expected: user.id)
                 }
             }
-            Button("Войти заново через DADG ID") { login = ProLogin(provider: .dadg) }
-            Button("Войти заново через Telegram") { login = ProLogin(provider: .telegram) }
+            Button("Войти заново через DADG ID") { startLogin(.dadg) }
+            Button("Войти заново через Telegram") { startLogin(.telegram) }
             Button("Отключиться", role: .destructive) {
                 run {
                     let previous = api
@@ -159,14 +174,15 @@ struct ProView: View {
                     Text("Доступен импорт на устройство.")
                 }
             }
+            Toggle("Передавать локальные удаления на сервер", isOn: $syncDeletions)
             Button("Подготовить предпросмотр") { run { try await prepare() } }
                 .disabled(remoteCar == nil || (remoteCar?.owner == true && access?.pro != true))
-            Text("Предпросмотр охватывает все годы журнала расходов, обслуживания и ручных показаний одометра. Фото, чеки и напоминания остаются там, где были добавлены. Удаления не передаются.")
+            Text("Предпросмотр охватывает все годы журнала расходов, обслуживания, чеков и ручных показаний одометра. Включите переключатель выше, чтобы также удалять с сервера удалённые локально записи.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         if let preview {
             Section("Предпросмотр") {
-                Text("На сервер: \(preview.plan.uploads.filter { !skippedUploads.contains($0.id) }.count) · На устройство: \(preview.plan.downloads.count) · Обновления: \(preview.plan.updates.count)")
+                Text("На сервер: \(preview.plan.uploads.filter { !skippedUploads.contains($0.id) }.count) · На устройство: \(preview.plan.downloads.count) · Обновления: \(preview.plan.updates.count) · Удаления: \(preview.plan.deletions.count) · Чеки: \(preview.plan.attachmentUploads.count)")
                 ForEach(preview.plan.uploads) { upload in
                     Toggle(isOn: Binding(
                         get: { !skippedUploads.contains(upload.id) },
@@ -180,11 +196,19 @@ struct ProView: View {
                 ForEach(preview.plan.updates) { update in
                     Label(update.remote.record.description, systemImage: "arrow.triangle.2.circlepath")
                 }
+                ForEach(preview.plan.deletions) { del in
+                    Label("Удалить на сервере: \(del.remote.record.description)", systemImage: "trash")
+                        .foregroundStyle(.red)
+                }
+                ForEach(preview.plan.attachmentUploads) { att in
+                    Label("Загрузить чек: \(att.remote.record.description)", systemImage: "paperclip")
+                }
                 ForEach(Array(preview.plan.notices.enumerated()), id: \.offset) { _, notice in
                     Label(notice, systemImage: "exclamationmark.circle")
                 }
                 Button("Применить изменения") { pending = .sync }
                     .disabled(preview.plan.downloads.isEmpty && preview.plan.updates.isEmpty &&
+                              preview.plan.deletions.isEmpty && preview.plan.attachmentUploads.isEmpty &&
                               preview.plan.uploads.allSatisfy { skippedUploads.contains($0.id) })
             }
         }
@@ -228,9 +252,119 @@ struct ProView: View {
         }
     }
 
+    @ViewBuilder private var sharingAndCalendarSection: some View {
+        if let remoteCar, remoteCar.owner {
+            Section("Публичные ссылки на историю") {
+                Toggle("Показывать суммы в досье покупателя", isOn: $shareIncludeCosts)
+                Button("Создать / обновить ссылку досье") {
+                    run {
+                        guard let api else { return }
+                        dossierURL = try await api.shareDossier(car: remoteCar.id, includeCosts: shareIncludeCosts)
+                        message = "Ссылка досье готова."
+                    }
+                }
+                if let dossierURL {
+                    ShareLink(item: dossierURL) { Label("Поделиться досье", systemImage: "doc.text.magnifyingglass") }
+                }
+                Button("Отозвать ссылку досье", role: .destructive) {
+                    run {
+                        guard let api else { return }
+                        try await api.revokeDossier(car: remoteCar.id)
+                        dossierURL = nil
+                        message = "Ссылка досье отозвана."
+                    }
+                }
+                Button("Создать ссылку для СТО") {
+                    run {
+                        guard let api else { return }
+                        let res = try await api.createWorkshopLink(car: remoteCar.id)
+                        workshopURL = res.url
+                        workshopExpires = res.expiresAt
+                        message = "Ссылка для СТО создана."
+                    }
+                }
+                if let workshopURL {
+                    ShareLink(item: workshopURL) { Label("Поделиться ссылкой для СТО", systemImage: "wrench.and.screwdriver") }
+                    if let workshopExpires {
+                        Text("Действует до: \(workshopExpires)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Button("Отозвать ссылку для СТО", role: .destructive) {
+                    run {
+                        guard let api else { return }
+                        try await api.revokeWorkshopLink(car: remoteCar.id)
+                        workshopURL = nil
+                        workshopExpires = nil
+                        message = "Ссылка для СТО отозвана."
+                    }
+                }
+            }
+        }
+        Section("Личный календарь напоминаний (iCal)") {
+            Button("Проверить статус iCal-подписки") {
+                run {
+                    guard let api else { return }
+                    calendarState = try await api.calendarFeedState()
+                }
+            }
+            if let state = calendarState {
+                LabeledContent("Статус", value: state.active ? "Активна" : "Не настроена")
+            }
+            if let calendarURL {
+                ShareLink(item: calendarURL) { Label("Скопировать / открыть iCal URL", systemImage: "calendar") }
+                Text(calendarURL.absoluteString).font(.caption).textSelection(.enabled)
+            }
+            Button(calendarState?.active == true ? "Перевыпустить iCal-ссылку…" : "Создать iCal-подписку") {
+                if calendarState?.active == true {
+                    confirmingCalendarRotate = true
+                } else {
+                    run {
+                        guard let api else { return }
+                        calendarURL = try await api.createOrRotateCalendarFeed()
+                        calendarState = try await api.calendarFeedState()
+                    }
+                }
+            }
+            .confirmationDialog("Перевыпустить ссылку календаря?", isPresented: $confirmingCalendarRotate, titleVisibility: .visible) {
+                Button("Перевыпустить", role: .destructive) {
+                    run {
+                        guard let api else { return }
+                        calendarURL = try await api.createOrRotateCalendarFeed()
+                        calendarState = try await api.calendarFeedState()
+                    }
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("Старый URL подписки перестанет работать. Скопируйте новый адрес в ваш календарь.")
+            }
+            if calendarState?.active == true || calendarURL != nil {
+                Button("Отозвать iCal-подписку", role: .destructive) {
+                    run {
+                        guard let api else { return }
+                        try await api.revokeCalendarFeed()
+                        calendarURL = nil
+                        calendarState = try await api.calendarFeedState()
+                    }
+                }
+            }
+        }
+    }
+
+    private func startLogin(_ provider: ProLogin.Provider) {
+        do {
+            let origin = try ProAPI.validatedOrigin(customServerText)
+            login = ProLogin(provider: provider, origin: origin)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
     private func clearAccount() {
         login = nil; api = nil; user = nil; access = nil
-        cars = []; chosen = nil; preview = nil; family = nil; issued = nil; issueKeys = [:]; code = ""; skippedUploads = []
+        cars = []; chosen = nil; preview = nil; family = nil
+        dossierURL = nil; workshopURL = nil; workshopExpires = nil
+        calendarState = nil; calendarURL = nil
+        issued = nil; issueKeys = [:]; code = ""; skippedUploads = []
     }
 
     private func run(_ operation: @escaping @MainActor () async throws -> Void) {
@@ -269,7 +403,8 @@ struct ProView: View {
         user = session.user
         access = session.access
         cars = available
-        if let bound, available.contains(where: { $0.id == bound.remoteCar }), expected == bound.account {
+        if let bound, available.contains(where: { $0.id == bound.remoteCar }),
+           expected == bound.account, bound.effectiveOrigin == api.serverOrigin.absoluteString {
             chosen = bound.remoteCar
         } else if !available.contains(where: { $0.id == chosen }) {
             chosen = nil
@@ -277,8 +412,8 @@ struct ProView: View {
         preview = nil; family = nil; issued = nil
     }
 
-    private func scope(_ car: ProAPI.RemoteCar, account: Int64) -> ProScope {
-        .init(localCar: self.car.id, account: account, remoteCar: car.id)
+    private func scope(_ car: ProAPI.RemoteCar, account: Int64, origin: URL) -> ProScope {
+        .init(localCar: self.car.id, account: account, remoteCar: car.id, origin: origin.absoluteString)
     }
 
     private func verify(_ api: ProAPI) async throws -> (ProAPI.User, ProAPI.Access) {
@@ -301,12 +436,14 @@ struct ProView: View {
             throw GarageError("Автомобиль больше недоступен.")
         }
         guard entitlement.pro || !selected.owner else { throw GarageError("Для синхронизации своего автомобиля требуется Pro.") }
-        let target = scope(selected, account: actor.id)
+        let target = scope(selected, account: actor.id, origin: api.serverOrigin)
         let journal = try garage.data.journal(for: target)
         let remote = try await api.records(car: selected.id)
         guard offlineReady else { throw GarageError("Локальный гараж недоступен.") }
         let entries = garage.data.entries.filter { $0.carID == target.localCar }
-        let plan = journal.plan(entries: entries, remote: remote, writable: selected.writesAllowed && entitlement.writable)
+        let plan = journal.plan(entries: entries, remote: remote,
+                                writable: selected.writesAllowed && entitlement.writable,
+                                includeDeletions: syncDeletions)
         preview = .init(scope: target, entries: entries, remote: remote, plan: plan)
     }
 
@@ -339,9 +476,31 @@ struct ProView: View {
                 guard offlineReady, garage.store === store, garage.generation == generation else {
                     throw GarageError("Локальный гараж изменился. Подготовьте новый предпросмотр.")
                 }
-                let remote = try await api.create(car: current.scope.remoteCar, upload: item)
+                let remote = try await api.create(car: current.scope.remoteCar, upload: item, ledgerCurrency: car.effectiveCurrency)
                 journal.finish(item, remote: remote)
                 uploaded += 1
+            }
+            var deletedRemote = 0
+            for del in current.plan.deletions {
+                try Task.checkCancellation()
+                guard offlineReady, garage.store === store, garage.generation == generation else {
+                    throw GarageError("Локальный гараж изменился. Подготовьте новый предпросмотр.")
+                }
+                try await api.deleteRecord(car: current.scope.remoteCar, route: del.remote.record.route, id: del.remote.id)
+                journal.finishDeletion(del)
+                deletedRemote += 1
+            }
+            var uploadedReceipts = 0
+            for att in current.plan.attachmentUploads {
+                try Task.checkCancellation()
+                guard offlineReady, garage.store === store, garage.generation == generation else {
+                    throw GarageError("Локальный гараж изменился. Подготовьте новый предпросмотр.")
+                }
+                if let receipt = garage.data.entries.first(where: { $0.id == att.localID })?.receipt {
+                    try await api.uploadAttachment(car: current.scope.remoteCar, route: att.remote.record.route,
+                                                   id: att.remote.id, localID: att.localID, data: receipt)
+                    uploadedReceipts += 1
+                }
             }
             guard offlineReady, garage.store === store, garage.generation == generation else {
                 throw GarageError("Локальный гараж изменился. Подготовьте новый предпросмотр.")
@@ -354,12 +513,12 @@ struct ProView: View {
                 for update in updates { try journal.apply(update, to: &snapshot) }
                 try snapshot.bind(journal)
                 try garage.save(snapshot)
-            } else if uploaded > 0 {
+            } else if uploaded > 0 || deletedRemote > 0 {
                 var snapshot = garage.data
                 try snapshot.bind(journal)
                 try garage.replaceBindings(snapshot.proJournals)
             }
-            message = "На сервер отправлено: \(uploaded). На устройстве применено: \(updates.count)."
+            message = "На сервер: \(uploaded) · Удалено: \(deletedRemote) · Чеков: \(uploadedReceipts) · На устройстве: \(updates.count)."
         } catch {
             throw GarageError("Подтверждено на сервере: \(uploaded). \(error.localizedDescription) Повторите с новым предпросмотром.")
         }

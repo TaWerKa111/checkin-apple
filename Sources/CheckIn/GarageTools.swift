@@ -6,6 +6,10 @@ enum GarageTool: String, Identifiable, CaseIterable {
     case finance = "Финансы и бюджет"
     case assistant = "Спросить о машине"
     case trips = "Поездки и карта"
+    case parking = "Парковка"
+    case tripSplit = "Разделить поездку"
+    case calculators = "Калькуляторы и VIN"
+    case migration = "Импорт и перенос"
     case showroom = "3D-студия"
     case wallet = "Карточка Apple Wallet"
     #if PRO_ENABLED
@@ -21,6 +25,10 @@ enum GarageTool: String, Identifiable, CaseIterable {
         case .finance: "chart.xyaxis.line"
         case .assistant: "bubble.left.and.text.bubble.right"
         case .trips: "map"
+        case .parking: "parkingsign.circle"
+        case .tripSplit: "person.3"
+        case .calculators: "gauge.with.dots.needle.67percent"
+        case .migration: "arrow.left.arrow.right.circle"
         case .showroom: "cube.transparent"
         case .wallet: "wallet.bifold"
         #if PRO_ENABLED
@@ -47,6 +55,10 @@ struct ToolSheet: View {
         case .finance: FinanceView(car: car)
         case .assistant: FinanceAssistant(car: car)
         case .trips: TripView(car: car)
+        case .parking: ParkingToolView(car: car)
+        case .tripSplit: TripSplitView(car: car)
+        case .calculators: CalculatorsAndVINView(car: car)
+        case .migration: MigrationView(car: car)
         case .recovery: RecoveryView()
         #if PRO_ENABLED
         case .pro: ProView(car: car)

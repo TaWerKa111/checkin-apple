@@ -5,11 +5,12 @@ Native personal garage for **macOS 15+**, **iOS/iPadOS 18+**, and **watchOS 11+*
 ## Features
 
 - **Fast capture** — Fuel inspector on Mac (`⌘N`, `⌘F`, `⌘K`), menu bar drafts, Shortcuts/Siri, natural-language entry parsing, local Vision receipt OCR, and Continuity Camera scanning.
-- **Analytics & finance** — Full-to-full fuel consumption, cost per km, monthly budgets, 3-month spending forecasts, replacement scenarios, year-in-review cards, and an on-device finance assistant (with optional Foundation Models on supported devices).
-- **Maintenance & passport** — Calendar and mileage service reminders with opt-in notifications, plus a vehicle passport (ownership, parts, tires, documents, warranties) with opt-in sale PDF export.
-- **Apple-native tools** — Trips with Apple Maps place links and iPhone Live Activities, Apple Watch quick drafts, Home/Lock Screen widgets, opt-in Spotlight indexing, Apple Wallet vehicle card export (`.pkpass`), foreground photo cutout, and a 3D RealityKit coupe showroom.
-- **Local-first & recoverable** — Core Data SQLite store, App Lock, encrypted manual and automatic daily backups (with Keychain recovery keys), 30-day Trash, and Check-in CSV import.
-- **Opt-in sync** — Choose either private **iCloud (CloudKit)** sync across your devices or **Check-in Pro** (`drivein.dadg.ru`, via DADG ID or Telegram) for family-shared garages.
+- **Multi-currency & regional units** — 19 ledger currencies per car with foreign-purchase FX conversion, plus km/mi, L/US gal/UK gal, and L/100 km / km/L / mpg preferences.
+- **Analytics, health & calculators** — Full-to-full consumption, cost per km, monthly budgets, 3-month forecasts, replacement & repair-vs-sell scenarios, vehicle health score (0–100), oil engine hours, Russian transport tax, year-in-review cards, and an on-device finance assistant (with optional Foundation Models).
+- **Maintenance, passport & VIN** — Calendar and mileage service reminders, vehicle passport (ownership, parts, tires, documents, warranties) with opt-in sale PDF export, local VIN/BMW decoder, and Russian STS text parser.
+- **Trips, parking & Apple tools** — Trips with Apple Maps place links and iPhone Live Activities, parking tracker with Moscow/SPb/Kazan SMS helpers, trip expense splitter, Apple Watch quick drafts, Home/Lock Screen widgets, opt-in Spotlight indexing, Apple Wallet `.pkpass` export, foreground car cutout, and a 3D RealityKit coupe showroom.
+- **Imports & local recovery** — Core Data SQLite store, App Lock, encrypted manual and daily automatic backups, 30-day Trash, Check-in CSV, Excel (`.xlsx`), Fuelio, LubeLogger, bank statements, and SHA-256 Owner Journal JSON transfer.
+- **Opt-in sync & sharing** — Choose private **iCloud (CloudKit)** sync or **Check-in Pro / self-hosted server** (`drivein.dadg.ru` or custom HTTPS URL via DADG ID or Telegram) with family access, opt-in deletion & receipt sync, public buyer/mechanic share links, and personal iCal feeds.
 
 ## Installation
 

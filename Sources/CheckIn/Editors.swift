@@ -16,6 +16,7 @@ struct CarEditor: View {
     @State private var name = ""
     @State private var details = ""
     @State private var km = ""
+    @State private var currency: LedgerCurrency = .rub
     @State private var error = ""
     @Environment(Garage.self) private var garage
     @Environment(\.dismiss) private var dismiss
@@ -56,6 +57,17 @@ struct CarEditor: View {
                 TextField("Series, year and trim", text: $details, prompt: Text("G30   ·   2020   ·   xDrive"))
                 #endif
                 TextField("Starting mileage (km)", text: $km)
+                let currencyLocked = original.map { orig in garage.data.entries.contains { $0.carID == orig.id } } ?? false
+                Picker("Валюта учёта", selection: $currency) {
+                    ForEach(LedgerCurrency.allCases) { item in
+                        Text("\(item.rawValue) (\(item.symbol))").tag(item)
+                    }
+                }
+                .disabled(currencyLocked)
+                if currencyLocked {
+                    Text("Валюта фиксируется после добавления первой записи, чтобы не искажать баланс.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }
             .formStyle(.grouped)
@@ -79,6 +91,7 @@ struct CarEditor: View {
                 name = original?.name ?? ""
                 details = original?.details ?? ""
                 km = original.map { String($0.initialKM) } ?? ""
+                currency = original?.effectiveCurrency ?? .rub
             }
         }
         #if os(macOS)
@@ -111,6 +124,7 @@ struct CarEditor: View {
         var car = original ?? Car(name: title)
         car.name = title
         car.initialKM = amount
+        car.currency = currency == .rub && original?.currency == nil ? nil : currency
         car.photo = photo
         car.studioCutout = cutout ? true : nil
         car.headlights = lights.isEmpty ? nil : lights
