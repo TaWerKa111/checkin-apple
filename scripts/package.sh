@@ -38,7 +38,9 @@ case "$mode" in
     xcodegen generate
     archive="$stage/CheckIn.xcarchive"
     xcodebuild -project CheckIn.xcodeproj -scheme "$scheme" -destination "generic/platform=$platform" \
-      -archivePath "$archive" -configuration Release DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" archive
+      -archivePath "$archive" -configuration Release DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" \
+      OTHER_CFLAGS="\$(inherited) -ffile-prefix-map=$PWD=." \
+      OTHER_CPLUSPLUSFLAGS="\$(inherited) -ffile-prefix-map=$PWD=." archive
     host="$archive/Products/Applications/$scheme.app"
     if [[ "$scheme" == CheckInMac ]]; then
         verify_groups "$host" "$host/Contents/PlugIns/OverviewMac.appex"
