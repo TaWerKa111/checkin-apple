@@ -1,11 +1,11 @@
 import Foundation
 
-public struct ProAPI: Sendable {
+public actor ProAPI {
     public static let origin = URL(string: "https://drivein.dadg.ru")!
     public static let cookieName = "__Host-checkin_session"
     public static let customOriginDefaultsKey = "pro.customServerOrigin"
 
-    public let serverOrigin: URL
+    public nonisolated let serverOrigin: URL
 
     public static func validatedOrigin(_ raw: String) throws -> URL {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -107,7 +107,7 @@ public struct ProAPI: Sendable {
         public let code: String?
         public var errorDescription: String? {
             switch (status, code) {
-            case (_, "reauth_required"): "Войдите через Telegram ещё раз и повторите действие."
+            case (_, "reauth_required"): "Подтвердите вход ещё раз и повторите действие."
             case (_, "consent_required"): "Подтвердите согласие на странице входа."
             case (_, "family_limit"): "Достигнут лимит семейного доступа."
             case (_, "invite_invalid"), (_, "invite_revoked"): "Ссылка приглашения недействительна."
@@ -150,22 +150,27 @@ public struct ProAPI: Sendable {
     }
 
     private let session: URLSession
-    private let cookieHeader: String
+    private let sessions: ProSessions
+    private var cookie: HTTPCookie?
 
     public init(cookie: HTTPCookie, origin: URL = ProAPI.origin) throws {
         try self.init(cookie: cookie, origin: origin, configuration: .ephemeral)
     }
 
-    init(cookie: HTTPCookie, origin: URL = ProAPI.origin, configuration config: URLSessionConfiguration) throws {
+    init(cookie: HTTPCookie, origin: URL = ProAPI.origin, configuration config: URLSessionConfiguration,
+         sessions: ProSessions = .shared) throws {
         let host = origin.host?.lowercased()
         let isLocal = host == "localhost" || host == "127.0.0.1"
-        let validCookieName = cookie.name == Self.cookieName || (isLocal && cookie.name == "checkin_session")
-        guard validCookieName, cookie.domain.lowercased() == host, cookie.path == "/",
-              (cookie.isSecure || isLocal), cookie.expiresDate.map({ $0 > .now }) ?? true else {
+        let localCookie = isLocal && cookie.name == "checkin_session"
+        let validTransport = origin.scheme == "https" || (origin.scheme == "http" && localCookie && !cookie.isSecure)
+        guard validTransport, (localCookie || (cookie.name == Self.cookieName && cookie.isSecure)),
+              cookie.domain.lowercased() == host, cookie.path == "/", !cookie.value.isEmpty,
+              cookie.expiresDate.map({ $0 > .now }) ?? true else {
             throw GarageError("Сеанс Check-in недоступен. Войдите снова.")
         }
         self.serverOrigin = origin
-        cookieHeader = HTTPCookie.requestHeaderFields(with: [cookie])["Cookie"] ?? ""
+        self.cookie = cookie
+        self.sessions = sessions
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
         config.urlCache = nil
@@ -174,11 +179,39 @@ public struct ProAPI: Sendable {
         session = URLSession(configuration: config, delegate: RejectRedirect(), delegateQueue: nil)
     }
 
+    public func signIn() async throws -> (session: Session, remembered: Bool) {
+        let account = try await verifiedAccount(expected: nil)
+        try Task.checkCancellation()
+        guard let cookie, let user = account.user else { throw Failure(status: 401, code: nil) }
+        let remembered = await sessions.remember(cookie, origin: serverOrigin, userID: user.id)
+        return (account, remembered)
+    }
+
+    func verifiedAccount(expected: Int64?) async throws -> Session {
+        let status = try await loginStatus()
+        if let consent = status.consentRequired, !consent.isEmpty { throw Failure(status: 403, code: "consent_required") }
+        guard let user = status.user, expected == nil || expected == user.id else { throw Failure(status: 401, code: nil) }
+        let account = try await account()
+        if let consent = account.consentRequired, !consent.isEmpty { throw Failure(status: 403, code: "consent_required") }
+        guard account.user?.id == user.id else { throw Failure(status: 401, code: nil) }
+        return account
+    }
+
     public func account() async throws -> Session { try await read("/me") }
     public func loginStatus() async throws -> Session { try await read("/auth/session") }
     public func cars() async throws -> [RemoteCar] { try await read("/cars", as: Cars.self).cars }
     public func refresh() async throws -> Session { try await read("/access/recheck", method: "POST") }
-    public func logout() async throws { _ = try await request("/auth/logout", method: "POST") }
+    public func forget() async {
+        guard let cookie else { return }
+        self.cookie = nil
+        await sessions.forget(cookie, origin: serverOrigin)
+    }
+
+    public func logout() async throws {
+        guard let cookie else { return }
+        await forget()
+        _ = try await request("/auth/logout", method: "POST", logoutCookie: cookie)
+    }
     public func family() async throws -> Family { try await read("/family") }
 
     public func issueInvite(car: Int64, key: UUID) async throws -> URL {
@@ -278,12 +311,7 @@ public struct ProAPI: Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         req.setValue("apple-att-v1-\(localID.uuidString.lowercased())", forHTTPHeaderField: "Idempotency-Key")
-        req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
-        let (respData, response) = try await session.data(for: req)
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard (200..<300).contains(http.statusCode) else {
-            throw Failure(status: http.statusCode, code: (try? JSONDecoder().decode(ErrorBody.self, from: respData))?.error.code)
-        }
+        _ = try await send(req)
     }
 
     private static func detectAttachmentType(_ data: Data) -> (mime: String, ext: String) {
@@ -349,7 +377,8 @@ public struct ProAPI: Sendable {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    private func request(_ path: String, method: String, body: Data? = nil, key: String? = nil) async throws -> Data {
+    private func request(_ path: String, method: String, body: Data? = nil, key: String? = nil,
+                         logoutCookie: HTTPCookie? = nil) async throws -> Data {
         try Task.checkCancellation()
         let url = URL(string: "/api/v1" + path, relativeTo: serverOrigin)!.absoluteURL
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
@@ -358,14 +387,45 @@ public struct ProAPI: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let key { request.setValue(key, forHTTPHeaderField: "Idempotency-Key") }
-        request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+        return try await send(request, logoutCookie: logoutCookie)
+    }
+
+    private func send(_ input: URLRequest, logoutCookie: HTTPCookie? = nil) async throws -> Data {
+        guard let credential = logoutCookie ?? cookie, credential.expiresDate.map({ $0 > .now }) ?? true else {
+            await forget()
+            throw Failure(status: 401, code: nil)
+        }
+        var request = input
+        request.setValue(HTTPCookie.requestHeaderFields(with: [credential])["Cookie"], forHTTPHeaderField: "Cookie")
         let (data, response) = try await session.data(for: request)
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if logoutCookie == nil {
+            if http.statusCode == 401 {
+                await forget()
+            } else if let header = http.value(forHTTPHeaderField: "Set-Cookie") {
+                try await receiveCookie(header, for: credential)
+            }
+            guard cookie != nil else { throw Failure(status: 401, code: nil) }
+        }
         guard (200..<300).contains(http.statusCode) else {
             throw Failure(status: http.statusCode, code: (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error.code)
         }
         return data
+    }
+
+    private func receiveCookie(_ header: String, for sent: HTTPCookie) async throws {
+        let cookies = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: serverOrigin)
+        guard cookie != nil, let next = cookies.first(where: { $0.name == sent.name }) else { return }
+        // Check-in extends the deadline without changing the session identity.
+        guard next.domain.lowercased() == serverOrigin.host?.lowercased(), next.path == "/",
+              next.value == sent.value, (!sent.isSecure || next.isSecure), (!sent.isHTTPOnly || next.isHTTPOnly),
+              next.expiresDate.map({ $0 > .now }) ?? false else {
+            await forget()
+            throw Failure(status: 401, code: nil)
+        }
+        cookie = next
+        await sessions.renew(next, origin: serverOrigin)
     }
 }
 

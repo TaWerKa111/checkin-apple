@@ -37,6 +37,7 @@ struct ProView: View {
     @State private var issueKeys: [Int64: UUID] = [:]
     @State private var pending: Action?
     @State private var busy = false
+    @State private var restoreFailed = false
     @State private var message = ""
 
     private struct Preview {
@@ -83,6 +84,16 @@ struct ProView: View {
                     Section("Сервер Check-in") {
                         Text("По умолчанию используется drivein.dadg.ru. Вы также можете указать адрес своего self-hosted сервера Check-in.")
                         TextField("Адрес сервера (необязательно)", text: $customServerText, prompt: Text(ProAPI.origin.absoluteString))
+                        if restoreFailed {
+                            Button("Повторить подключение") { restoreSession() }
+                            Button("Забыть сеанс на устройстве", role: .destructive) {
+                                run {
+                                    await ProSessions.shared.forgetSavedSession()
+                                    restoreFailed = false
+                                    message = "Сеанс удалён с устройства. Локальные записи сохранены."
+                                }
+                            }
+                        }
                         Button("Подключиться через DADG ID") { startLogin(.dadg) }
                         Button("Подключиться через Telegram") { startLogin(.telegram) }
                         Link("Открыть подписку Pro", destination: activeOrigin.appending(path: "api/v1/access/subscribe"))
@@ -127,7 +138,9 @@ struct ProView: View {
                 preview = nil; issued = nil; skippedUploads = []
                 dossierURL = nil; workshopURL = nil; workshopExpires = nil
             }
-            .onChange(of: offlineReady) { if !offlineReady { clearAccount() } }
+            .onChange(of: offlineReady, initial: true) {
+                if offlineReady { restoreSession() } else { clearAccount() }
+            }
         }
         .interactiveDismissDisabled(busy)
         .onDisappear { garage.proTask?.cancel() }
@@ -356,6 +369,7 @@ struct ProView: View {
     private func startLogin(_ provider: ProLogin.Provider) {
         do {
             let origin = try ProAPI.validatedOrigin(customServerText)
+            message = ""
             login = ProLogin(provider: provider, origin: origin)
         } catch {
             message = error.localizedDescription
@@ -384,22 +398,41 @@ struct ProView: View {
         }
     }
 
+    private func restoreSession() {
+        guard api == nil, login == nil else { return }
+        run {
+            restoreFailed = false
+            do {
+                let origin = try ProAPI.validatedOrigin(customServerText)
+                guard let restored = try await ProSessions.shared.restore(origin: origin),
+                      let user = restored.session.user else { return }
+                try await updateAccount(restored.api, session: restored.session, expected: user.id)
+            } catch {
+                restoreFailed = true
+                throw error
+            }
+        }
+    }
+
     private func completeLogin(_ login: ProLogin) async throws {
         let next = try await login.api()
-        let status = try await next.loginStatus()
-        guard status.consentRequired == nil || status.consentRequired == "" else {
-            throw GarageError("Откройте страницу Check-in и подтвердите согласие в окне входа.")
-        }
-        guard let loggedIn = status.user else { throw GarageError("Вход не завершён.") }
-        let account = try await next.account()
-        if user?.id != loggedIn.id { clearAccount() }
+        let (account, remembered) = try await next.signIn()
+        guard let loggedIn = account.user else { throw GarageError("Вход не завершён.") }
+        if user?.id != loggedIn.id || api?.serverOrigin != next.serverOrigin { clearAccount() }
         try await updateAccount(next, session: account, expected: loggedIn.id)
+        restoreFailed = false
         self.login = nil
+        if !remembered { message = "Вход выполнен. Сохранить сеанс на этом устройстве не удалось." }
     }
 
     private func updateAccount(_ api: ProAPI, session: ProAPI.Session, expected: Int64) async throws {
-        guard session.user?.id == expected else { throw GarageError("Аккаунт изменился. Войдите заново.") }
+        guard session.user?.id == expected else {
+            await api.forget()
+            clearAccount()
+            throw GarageError("Аккаунт изменился. Войдите заново.")
+        }
         let available = try await api.cars().filter(\.active)
+        try Task.checkCancellation()
         let bound = garage.data.proJournals?.first(where: { $0.scope.localCar == car.id })?.scope
         guard offlineReady else { throw GarageError("Локальный гараж недоступен.") }
         self.api = api
@@ -423,6 +456,7 @@ struct ProView: View {
         let session = try await api.account()
         guard offlineReady else { throw GarageError("Локальный гараж недоступен.") }
         guard let actor = session.user, actor.id == user?.id else {
+            await api.forget()
             clearAccount()
             throw GarageError("Сеанс завершён. Войдите снова.")
         }

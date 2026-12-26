@@ -31,6 +31,12 @@ struct ProAPITests {
         #expect(entries.reduce(0) { $0 + $1.kopecks } == 6000)
     }
 
+    @Test func signedOutClientCannotReuseTheSession() async throws {
+        let api = try makeAPI()
+        try await api.logout()
+        await #expect(throws: ProAPI.Failure.self) { try await api.account() }
+    }
+
     @Test func cancelledSessionCannotStartAnotherRequest() async throws {
         let api = try makeAPI()
         let task = Task {
@@ -111,7 +117,7 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
             json = expense
         case ("GET", "/api/v1/family"):
             json = #"{"remaining":2,"members":[{"carId":19,"userId":23,"displayName":"Editor"}],"invites":[]}"#
-        case ("POST", "/api/v1/family/redeem"):
+        case ("POST", "/api/v1/family/redeem"), ("POST", "/api/v1/auth/logout"):
             json = ""
             status = 204
         default:
